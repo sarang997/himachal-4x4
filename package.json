@@ -1,0 +1,39 @@
+{
+  "name": "switchback",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run test",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p apps/client/tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "vite build apps/client && vite build apps/server",
+    "preview": "node scripts/preview.mjs",
+    "wifi": "node scripts/wifi.mjs",
+    "test:e2e": "playwright test",
+    "bench": "node bench/run.mjs",
+    "bench:crowd": "node bench/crowd.mjs",
+    "bench:soak": "node bench/soak.ts",
+    "bench:expedition": "node bench/expedition.mjs"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "0.18.10",
+    "@playwright/test": "1.66.1",
+    "@switchback/netcode": "workspace:*",
+    "@switchback/protocol": "workspace:*",
+    "@switchback/sim": "workspace:*",
+    "@switchback/world": "workspace:*",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

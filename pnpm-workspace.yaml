@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+# Optional native accelerator. The JavaScript fallback is used instead.
+allowBuilds:
+  msgpackr-extract: false

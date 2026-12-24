@@ -1,0 +1,16 @@
+{
+  "name": "@switchback/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/main.ts",
+  "dependencies": {
+    "@switchback/netcode": "workspace:*",
+    "@switchback/protocol": "workspace:*",
+    "@switchback/sim": "workspace:*",
+    "@switchback/world": "workspace:*",
+    "@colyseus/core": "0.18.30",
+    "@colyseus/schema": "5.0.53",
+    "@colyseus/ws-transport": "0.18.5"
+  }
+}

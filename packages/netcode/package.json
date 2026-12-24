@@ -1,0 +1,12 @@
+{
+  "name": "@switchback/netcode",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@switchback/protocol": "workspace:*",
+    "@switchback/sim": "workspace:*",
+    "@switchback/world": "workspace:*"
+  }
+}

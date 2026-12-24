@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-bench/
+dist-test/
+.env
+.env.local
+test-results/
+playwright-report/
+bench/reports/*.json
+.DS_Store
+*.log
+__pycache__/
