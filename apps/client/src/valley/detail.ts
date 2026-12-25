@@ -1,8 +1,8 @@
 import { hash2, lerp } from '@switchback/world';
 
 /** Order of the close-up ground textures. */
-export const DETAIL = { Turf: 0, Gravel: 1, Mud: 2, Rock: 3 } as const;
-export const DETAIL_LAYERS = 4;
+export const DETAIL = { Turf: 0, Gravel: 1, Mud: 2, Rock: 3, Tarmac: 4 } as const;
+export const DETAIL_LAYERS = 5;
 export const DETAIL_SIZE = 512;
 
 const wrap = (v: number, n: number): number => ((v % n) + n) % n;
@@ -55,6 +55,24 @@ function pebble(u: number, v: number, cells: number, seed: number, out: { inside
   }
 }
 
+/** How close a point is to the border between two irregular cells: 1 on it and 0 well inside. */
+function crack(u: number, v: number, cells: number, seed: number, width: number): number {
+  const x = (u + (octaves(u, v, 24, 2, seed + 5) - 0.5) * 0.05) * cells;
+  const y = (v + (octaves(u, v, 24, 2, seed + 6) - 0.5) * 0.05) * cells;
+  const [ix, iy] = [Math.floor(x), Math.floor(y)];
+  let [first, second] = [9, 9];
+  for (let j = -1; j <= 1; j++) {
+    for (let i = -1; i <= 1; i++) {
+      const [a, b] = [wrap(ix + i, cells), wrap(iy + j, cells)];
+      const [dx, dy] = [x - (ix + i + hash2(a, b, seed)), y - (iy + j + hash2(a, b, seed + 1))];
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < first) [first, second] = [d, first];
+      else if (d < second) second = d;
+    }
+  }
+  return Math.max(0, 1 - (second - first) / width);
+}
+
 /** Fallen blades of grass, each lying over the ones before. */
 function scatterBlades(size: number): Float32Array {
   const out = new Float32Array(size * size).fill(0.12);
@@ -86,7 +104,7 @@ export function bakeDetail(size = DETAIL_SIZE): Uint8Array<ArrayBuffer> {
   const big = { inside: 0, shade: 0 };
   const small = { inside: 0, shade: 0 };
   const blades = scatterBlades(size);
-  const strength = [1.8, 2.2, 2.4, 5.2];
+  const strength = [1.8, 2.2, 2.4, 5.2, 1.5];
   for (let layer = 0; layer < DETAIL_LAYERS; layer++) {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -110,6 +128,14 @@ export function bakeDetail(size = DETAIL_SIZE): Uint8Array<ArrayBuffer> {
           const churn = 1 - Math.abs(octaves(u, v, 13, 3, 61) * 2 - 1);
           relief[k] = broad * 0.6 + churn * churn * 0.4;
           shade[k] = 0.3 + broad * 0.5 + churn * 0.12;
+        } else if (layer === DETAIL.Tarmac) {
+          // Stone chips in tar, with a net of cracks sunk into it.
+          pebble(u, v, 128, 111, small);
+          const chip = Math.sqrt(Math.max(0, small.inside));
+          const grit = octaves(u, v, 128, 2, 121);
+          const split = Math.max(crack(u, v, 7, 131, 0.045), crack(u, v, 17, 141, 0.06) * 0.8);
+          relief[k] = Math.max(0, 0.46 + chip * 0.26 + grit * 0.2 - split * 0.6);
+          shade[k] = 0.3 + (chip > 0.25 ? small.shade * 0.34 : 0.04) + grit * 0.26;
         } else {
           // Sharp ridges at every size, which read as broken faces and joints.
           let sum = 0;

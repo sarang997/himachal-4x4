@@ -1,12 +1,10 @@
 import { MAX_CALLSIGN, RECONNECT_SECONDS, type RosterEntry } from '@switchback/protocol';
 import type { ExpeditionState } from '@switchback/netcode';
 import type { JoinFailure } from '../net/session.ts';
+import { DRIVING, listOf, type Control } from './controls.ts';
+import { Toast } from './toast.ts';
 
-const CONTROLS: readonly [string, string][] = [
-  ['W S', 'Throttle, brake and reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['L', 'Low range'],
-  ['Mouse', 'Click, then look around'], ['Wheel', 'Zoom'], ['C', 'Camera distance'], ['R', 'Hold to recover'],
-  ['G X', 'Ask for a winch, let go'], ['Enter', 'Start a timed run'],
-];
+const CONTROLS: readonly Control[] = [...DRIVING, ['G X', 'Ask for a winch, let go'], ['Enter', 'Start a timed run']];
 
 const FAILURES: Readonly<Record<JoinFailure, { title: string; detail: string; action: string }>> = {
   full: { title: 'This drive is full', detail: 'All four seats are taken. Ask your friends to tell you when one opens up.', action: 'Try again' },
@@ -49,7 +47,7 @@ export class Lobby {
   private readonly card: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly toast: HTMLElement;
+  private readonly toast: Toast;
   private readonly overlay: HTMLElement;
   private readonly open: HTMLButtonElement;
   private readonly callsign: HTMLInputElement;
@@ -57,7 +55,6 @@ export class Lobby {
   private readonly invited: boolean;
   private readonly actions: LobbyActions;
   private invite = '';
-  private toastTimer = 0;
   private countdown = 0;
 
   constructor(root: HTMLElement, invited: boolean, colours: readonly number[], actions: LobbyActions) {
@@ -67,7 +64,7 @@ export class Lobby {
     root.insertAdjacentHTML('beforeend', `
       <section class="card" data-hud="controls" aria-label="Start">
         <h1>Switchback</h1>
-        <dl>${CONTROLS.map(([k, v]) => `<div><dt>${k.split(' ').map((c) => `<kbd>${c}</kbd>`).join('')}</dt><dd>${v}</dd></div>`).join('')}</dl>
+        ${listOf(CONTROLS)}
         <form>
           <label for="callsign">Callsign</label>
           <input id="callsign" maxlength="${MAX_CALLSIGN}" autocomplete="nickname" spellcheck="false" placeholder="Shown over your truck" />
@@ -75,7 +72,6 @@ export class Lobby {
         </form>
         <p>${invited ? 'Or press' : 'Press'} <kbd>W</kbd> to practise solo</p>
       </section>
-      <p class="toast" role="status" data-lobby="toast"></p>
       <div class="overlay" role="alert" data-lobby="overlay" hidden><h2></h2><p></p><div></div></div>`);
     // Shares the corner with the timed run.
     root.querySelector('.side')!.insertAdjacentHTML('afterbegin', `
@@ -89,7 +85,7 @@ export class Lobby {
     this.card = root.querySelector<HTMLElement>('.card')!;
     this.panel = get('roster');
     this.list = this.panel.querySelector('ul')!;
-    this.toast = get('toast');
+    this.toast = new Toast(root);
     this.overlay = get('overlay');
     this.open = get('open');
     this.start = get('start');
@@ -156,10 +152,7 @@ export class Lobby {
   }
 
   say(message: string): void {
-    this.toast.textContent = message;
-    this.toast.classList.add('shown');
-    window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toast.classList.remove('shown'), 4000);
+    this.toast.say(message);
   }
 
   async copyInvite(): Promise<void> {

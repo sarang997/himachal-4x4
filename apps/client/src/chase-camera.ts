@@ -22,7 +22,7 @@ const { clamp } = THREE.MathUtils;
 
 /** Follows behind the truck with a level horizon. The mouse swings it around and the wheel zooms. */
 export class ChaseCamera {
-  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.2, 6000);
+  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.25, 40_000);
   private mode = 0;
   private yaw = 0;
   private slope = 0;
@@ -87,6 +87,19 @@ export class ChaseCamera {
     this.height = position.y;
     this.wanted.yaw = this.wanted.pitch = this.orbit.yaw = this.orbit.pitch = 0;
     this.update(position, rotation, 0, 1);
+  }
+
+  /** Moves the view along with a truck that a tunnel has carried somewhere else, keeping its angle. */
+  carry(dy: number): void {
+    this.height += dy;
+  }
+
+  /** Moves the view along with a world that has been given a new middle. */
+  shift(dx: number, dz: number): void {
+    for (const p of [this.camera.position, this.target, this.look]) {
+      p.x += dx;
+      p.z += dz;
+    }
   }
 
   update(position: Vec3, rotation: Quat, speed: number, dt: number): void {

@@ -455,10 +455,34 @@ export class Truck {
     if (p.y < -30 || !Number.isFinite(p.y)) this.recover();
   }
 
-  /** Puts the truck back, upright and stationary, on its last safe pose. */
-  recover(): void {
-    this.placeAt(this.safePose);
+  /** Puts the truck back, upright and stationary, on its last safe pose or on a pad that is known to be better. */
+  recover(pad: SpawnPad = this.safePose): void {
+    this.placeAt(pad);
+    this.setSafe(pad);
     this.s[X.recoveries]!++;
+  }
+
+  /** Carries the truck through a tunnel to its other mouth, still moving. */
+  carry(by: Readonly<Vec3>): void {
+    const p = this.body.translation();
+    this.body.setTranslation({ x: p.x + by.x, y: p.y + by.y, z: p.z + by.z }, true);
+    this.s[X.placements]!++;
+    this.s[X.pendingTicks] = -1;
+  }
+
+  /** Moves the truck with everything around it, because the world has been given a new middle. Nothing about its motion changes. */
+  rebase(dx: number, dz: number): void {
+    const p = this.body.translation();
+    this.body.setTranslation({ x: p.x + dx, y: p.y, z: p.z + dz }, true);
+    const { s } = this;
+    s[X.safeX]! += dx;
+    s[X.safeZ]! += dz;
+    s[X.pendingX]! += dx;
+    s[X.pendingZ]! += dz;
+    for (const { point } of this.wheels) {
+      point.x += dx;
+      point.z += dz;
+    }
   }
 
   placeAt(pad: SpawnPad): void {
@@ -731,6 +755,11 @@ export class Truck {
       return;
     }
     const p = this.body.translation();
+    // Recovery stands a truck on the ground, so the bridge above the creek is no place to remember.
+    if (p.y - heightAt(this.map, p.x, p.z) > 1.6) {
+      s[X.pendingTicks] = -1;
+      return;
+    }
     if (s[X.pendingTicks]! < 0) {
       if (Math.hypot(p.x - s[X.safeX]!, p.z - s[X.safeZ]!) < 6) return;
       s[X.pendingX] = p.x;

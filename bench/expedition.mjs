@@ -12,7 +12,8 @@ const server = spawn(process.execPath, ['apps/server/src/main.ts'], { cwd: root,
 process.on('exit', () => server.kill());
 await new Promise((ready) => server.stdout.once('data', ready));
 
-const browsers = [await openBrowser(), await openBrowser()];
+const headless = process.argv.includes('--headless');
+const browsers = [await openBrowser({ headless }), await openBrowser({ headless })];
 const errors = [];
 const [asha, tenzin] = await Promise.all(browsers.map(async (b, i) => {
   const page = await b.context.newPage();

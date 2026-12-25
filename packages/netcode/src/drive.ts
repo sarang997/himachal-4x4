@@ -1,5 +1,5 @@
 import type { ActionBody } from '@switchback/protocol';
-import type { FixedClock, SimWorld, Truck, TruckPose, TruckState } from '@switchback/sim';
+import type { FixedClock, Roaming, SimWorld, Truck, TruckPose, TruckState } from '@switchback/sim';
 import type { InputFrame } from './codec.ts';
 import type { ExpeditionState } from './expedition.ts';
 import type { TowNotice, TowState } from './towing.ts';
@@ -16,6 +16,8 @@ export interface Actor {
   /** The simulated truck, or null while the actor is only interpolated. */
   truck: Truck | null;
   connected: boolean;
+  /** True while the driver leans on the horn. */
+  horn: boolean;
   /** Increases whenever the pose jumps, so that followers can snap with it. */
   jumps: number;
 }
@@ -35,6 +37,12 @@ export interface Drive {
   readonly truck: Truck | null;
   readonly actors: ReadonlyMap<number, Actor>;
   readonly barrels: readonly BodyPose[];
+  /** Poses to draw, in the order of `sim.traffic.vehicles`. */
+  readonly traffic: readonly BodyPose[];
+  /** Present when the drive crosses a world that is larger than the physics can hold. */
+  readonly roaming?: Roaming;
+  /** How far all coordinates have moved since the last call, because the window followed the truck. Null when they have not. */
+  takeShift?(): { x: number; z: number } | null;
   /** Runs the ticks owed for this frame, then updates every pose for display. */
   advance(dt: number, sample: (truck: Truck) => InputFrame): void;
   /** Asks for something to happen. The answer shows up in `expedition`, `tow` or a notice. */

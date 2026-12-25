@@ -1,3 +1,5 @@
+import { highwaySolids, layHighway, type Highway } from './highway.ts';
+import { layRoadside, levelled, roadsideSolids, terraces, type Placement, type Terrace } from './roadside.ts';
 import { hash2, lerp, smoothstep, valueNoise } from './noise.ts';
 import { Surface, type SurfaceId } from './surfaces.ts';
 import { heightAt } from './terrain.ts';
@@ -49,6 +51,8 @@ export interface ValleyData {
   readonly trailDistance: Float32Array;
   readonly props: StaticProp[];
   readonly trails: Trail[];
+  readonly highway: Highway;
+  readonly roadside: readonly Placement[];
   readonly checkpoints: Checkpoint[];
   readonly barrels: BarrelProp[];
   /** Indexed by whole metres from the -X edge. */
@@ -60,6 +64,8 @@ export interface ValleyMap extends GameMap {
 }
 
 export const TRAIL_REACH = 26;
+/** Place of the highway in the list of roads to carve, after the two trails. */
+const PAVED = 2;
 
 const abs = Math.abs;
 const index = (ix: number, iz: number): number => iz * N + ix;
@@ -175,6 +181,8 @@ export function generateValley(): ValleyData {
     shortcut.half[i] = SHORTCUT + 1.9 * (1 - smoothstep(5, 13, abs(fromBogs(i) - 17)));
   }
 
+  const highway = layHighway(main, (x) => creek.level[creekAt(x)]!);
+
   // The creek cuts its bed, with banks that widen where the land is high.
   for (let ix = 0; ix < N; ix++) {
     const level = creek.level[ix]!;
@@ -203,6 +211,17 @@ export function generateValley(): ValleyData {
     }
   }
 
+  // Level ground for the village.
+  const yards = terraces(highway);
+  for (const yard of yards) {
+    const wide = yard.radius + 8;
+    for (let iz = Math.max(0, Math.floor(yard.z + HALF - wide)); iz <= Math.min(SIZE, yard.z + HALF + wide); iz++) {
+      for (let ix = Math.max(0, Math.floor(yard.x + HALF - wide)); ix <= Math.min(SIZE, yard.x + HALF + wide); ix++) {
+        heights[index(ix, iz)] = levelled(yard, ix - HALF, iz - HALF, heights[index(ix, iz)]!);
+      }
+    }
+  }
+
   // Cut and fill. Every road sample within reach has a say in the height, and the closest dominate,
   // so that the ground stays continuous between two legs of a hairpin and where roads join.
   const trailDistance = new Float32Array(N * N).fill(TRAIL_REACH);
@@ -211,8 +230,11 @@ export function generateValley(): ValleyData {
   const reach = new Float32Array(N * N).fill(1e9);
   const surfaces = new Uint8Array(N * N).fill(Surface.Grass);
   const owner = new Int32Array(N * N).fill(-1);
-  trails.forEach((trail, t) => {
+  [...trails, highway.road].forEach((trail, t) => {
+    const paved = t === PAVED;
     for (let i = 0; i < trail.count; i++) {
+      // The land is left alone inside the tunnels and under the bridge.
+      if (paved && (i < highway.portals[0] || i > highway.portals[1] || (i > highway.bridge[0] && i < highway.bridge[1]))) continue;
       const [x, z] = [trail.x[i]!, trail.z[i]!];
       const [x0, x1] = [Math.max(0, Math.ceil(x + HALF - TRAIL_REACH)), Math.min(SIZE, Math.floor(x + HALF + TRAIL_REACH))];
       const [z0, z1] = [Math.max(0, Math.ceil(z + HALF - TRAIL_REACH)), Math.min(SIZE, Math.floor(z + HALF + TRAIL_REACH))];
@@ -244,12 +266,22 @@ export function generateValley(): ValleyData {
       const [x, z] = [ix - HALF, iz - HALF];
       const road = height[k]! / weight[k]!;
       const land = heights[k]!;
-      const shoulder = Math.min(TRAIL_REACH - 6, 3.5 + abs(land - road) * 1.7);
-      const muddy = owner[k]! >= 100_000;
+      const type = Math.floor(owner[k]! / 100_000);
+      // A mountain road is blasted from the rock, so its sides are steeper than a track's.
+      const shoulder = Math.min(TRAIL_REACH - 6, type === PAVED ? 2.4 + abs(land - road) * 0.8 : 3.5 + abs(land - road) * 1.7);
+      const muddy = type === 1;
       const rough = (valueNoise(x / 2.7, z / 2.7, SEED + 20) - 0.5) * (muddy ? 0.2 : 0.09) + (valueNoise(x / 9, z / 9, SEED + 21) - 0.5) * 0.16;
       const inCamp = 1 - smoothstep(camp.radius - 4, camp.radius + 8, distance(x, z, camp.x, camp.z));
-      heights[k] = lerp(road + rough * (1 - inCamp), land, smoothstep(0.4, shoulder, reach[k]!));
+      const even = type === PAVED ? smoothstep(-0.4, 1.6, reach[k]!) : 1 - inCamp;
+      heights[k] = lerp(road + rough * even, land, smoothstep(type === PAVED ? 0.9 : 0.4, shoulder, reach[k]!));
     }
+  }
+
+  // The banks fall away under the bridge, clear of its beams.
+  const [near, far] = highway.bridge.map((i) => Math.round(highway.road.z[i]!)) as [number, number];
+  const [middle, deck] = [Math.round(highway.road.x[highway.bridge[0]]!), highway.road.y[highway.bridge[0]]!];
+  for (let z = near + 1; z < far; z++) {
+    for (let x = middle - 6; x <= middle + 6; x++) heights[index(x + HALF, z + HALF)] = Math.min(heights[index(x + HALF, z + HALF)]!, deck - 1.4);
   }
 
   // Surfaces, from the ground up.
@@ -266,9 +298,12 @@ export function generateValley(): ValleyData {
       if (distance(x, z, camp.x, camp.z) < camp.radius - 6 + valueNoise(x / 6, z / 6, SEED + 24) * 6) surface = Surface.Gravel;
       if (distance(x, z, lookout.x, lookout.z) < lookout.radius - 3 + valueNoise(x / 5, z / 5, SEED + 25) * 5) surface = Surface.Gravel;
       const ragged = (valueNoise(x / 2.2, z / 2.2, SEED + 26) - 0.5) * 1.1;
-      if (reach[k]! + ragged < 0) {
+      if (x > 60 && yards.some((yard) => distance(x, z, yard.x, yard.z) < yard.radius - 0.6 + ragged)) surface = Surface.Gravel;
+      const type = Math.floor(owner[k]! / 100_000);
+      if (type === PAVED && reach[k]! < 1.5 + ragged) surface = reach[k]! < 0 ? Surface.Tarmac : Surface.Gravel;
+      else if (reach[k]! + ragged < 0) {
         surface = Surface.Gravel;
-        if (owner[k]! >= 100_000) {
+        if (type === 1) {
           const i = owner[k]! - 100_000;
           const fromEnd = Math.min(i, shortcut.count - 1 - i);
           const fromBog = fromBogs(i);
@@ -280,15 +315,16 @@ export function generateValley(): ValleyData {
     }
   }
 
-  const map = { ...grid, trailDistance, surfaces, creek };
+  const roadside = layRoadside(highway, (x, z) => heightAt(grid, x, z));
+  const map = { ...grid, trailDistance, surfaces, creek, yards, roadside };
   const [saddle, elbow] = [nearestSample(main, 238, 300), nearestSample(main, -196, 183)];
   const gate = (name: string, i: number, radius: number): Checkpoint => {
     const h = headingAt(main, i);
     return { name, x: main.x[i]!, z: main.z[i]!, radius, yaw: Math.atan2(h.x, h.z) };
   };
   return {
-    heights, surfaces, trailDistance, trails, creek,
-    props: [...plantForest(map), ...scatterRocks(map), ...buildLandmarks(map)],
+    heights, surfaces, trailDistance, trails, highway, roadside, creek,
+    props: [...plantForest(map), ...scatterRocks(map), ...buildLandmarks(map), ...highwaySolids(highway), ...roadsideSolids(roadside)],
     checkpoints: [gate('Creek', ford + 34, 5.6), gate('Elbow', elbow, 5.6), gate('Saddle', saddle, 5.6), gate('Lookout', main.count - 36, 6)],
     barrels: [[-15, 9], [-15.7, 9.1], [-15.35, 9.75]].map(([dx, dz], i) => ({
       id: `drum-${i}`, position: { x: camp.x + dx!, y: campHeight + 0.445, z: camp.z + dz! }, mass: 24, radius: 0.29, halfHeight: 0.44,
@@ -296,8 +332,18 @@ export function generateValley(): ValleyData {
   };
 }
 
-type Ground = Pick<GameMap, 'size' | 'cellSize' | 'cells' | 'heights'> & Pick<ValleyData, 'trailDistance' | 'surfaces' | 'creek'>;
+type Ground = Pick<GameMap, 'size' | 'cellSize' | 'cells' | 'heights'> & Pick<ValleyData, 'trailDistance' | 'surfaces' | 'creek'> & { yards: readonly Terrace[]; roadside: readonly Placement[] };
 const cellOf = (x: number, z: number): number => index(Math.round(x + HALF), Math.round(z + HALF));
+
+/** True where something would stand on a terrace, or within `margin` metres of it. */
+const crowded = (yards: readonly Terrace[], x: number, z: number, margin: number): boolean => yards.some((yard) => distance(x, z, yard.x, yard.z) < yard.radius + margin);
+
+/** Room that a tree must leave around things beside the road. Kerb stones and rails need none. */
+const elbowRoom = (roadside: readonly Placement[], x: number, z: number): boolean => roadside.every((p) => {
+  if (p.model === 'parapet' || p.model === 'rail') return true;
+  const clear = p.model === 'pole' ? 1.6 : p.model === 'bridge_bay' ? 6.5 : p.model === 'gallery' || p.model === 'abutment' ? 9 : 3.6;
+  return abs(p.x - x) > clear || abs(p.z - z) > clear;
+});
 
 const FOREST_STEP = 4.4;
 
@@ -313,7 +359,7 @@ function plantForest(map: Ground): StaticProp[] {
       const z = (gz + (hash2(gx, gz, SEED + 61) - 0.5) * 0.85) * FOREST_STEP;
       const k = cellOf(x, z);
       const surface = map.surfaces[k];
-      if (surface !== Surface.Grass || map.trailDistance[k]! < 7.4) continue;
+      if (surface !== Surface.Grass || map.trailDistance[k]! < 7.4 || crowded(map.yards, x, z, 4) || (map.trailDistance[k]! < TRAIL_REACH && !elbowRoom(map.roadside, x, z))) continue;
       const y = heightAt(map, x, z);
       const creekGap = abs(z - map.creek.z[Math.round(x + HALF)]!);
       const stand = valueNoise(x / 34, z / 34, SEED + 62) * 0.65 + valueNoise(x / 12, z / 12, SEED + 63) * 0.35;
@@ -356,10 +402,13 @@ function scatterRocks(map: Ground): StaticProp[] {
       const k = cellOf(x, z);
       const road = map.trailDistance[k]!;
       const size = 0.35 + hash2(gx, gz, SEED + 82) * hash2(gx, gz, SEED + 83) * 1.5;
-      if (road < 6.4 + size || distance(x, z, VALLEY.camp.x, VALLEY.camp.z) < 24 || distance(x, z, VALLEY.lookout.x, VALLEY.lookout.z) < 16) continue;
+      if (road < 6.4 + size || crowded(map.yards, x, z, size + 1) || distance(x, z, VALLEY.camp.x, VALLEY.camp.z) < 24 || distance(x, z, VALLEY.lookout.x, VALLEY.lookout.z) < 16) continue;
       const creekGap = abs(z - map.creek.z[Math.round(x + HALF)]!);
       const chance = creekGap < 9 ? 0.5 : map.surfaces[k] === Surface.Rock ? 0.34 : road < 14 ? 0.13 : 0.035;
       if (hash2(gx, gz, SEED + 84) > chance) continue;
+      // Boulders roll off anything this steep.
+      const [across, down] = [heightAt(map, x + 1.5, z) - heightAt(map, x - 1.5, z), heightAt(map, x, z + 1.5) - heightAt(map, x, z - 1.5)];
+      if (across * across + down * down > 5.8 || !elbowRoom(map.roadside, x, z)) continue;
       rocks.push({
         kind: 'rock', id: `rock-${gx}-${gz}`, surface: Surface.Rock, radius: size, yaw: hash2(gx, gz, SEED + 85) * 6.283185307179586,
         position: { x, y: heightAt(map, x, z) + size * 0.12, z },
@@ -394,8 +443,8 @@ export function createValley(data: ValleyData = generateValley()): ValleyMap {
   };
   const { camp } = VALLEY;
   return {
-    id: 'valley', version: 1, seed: SEED, ...grid, data,
-    props: data.props, barrels: data.barrels, checkpoints: data.checkpoints, trails: data.trails,
+    id: 'valley', version: 2, seed: SEED, ...grid, data,
+    props: data.props, barrels: data.barrels, checkpoints: data.checkpoints, trails: data.trails, highway: data.highway, roadside: data.roadside,
     spawns: [-7.5, -2.5, 2.5, 7.5].map((dx) => ({ x: camp.x + dx, z: camp.z - 4, yaw: 0 })),
     surfaceAt: (x, z) => {
       const water = waterLevelAt(x, z);

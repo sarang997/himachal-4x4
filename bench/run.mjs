@@ -15,12 +15,14 @@ const { values } = parseArgs({
     runs: { type: 'string', default: '1' },
     backend: { type: 'string', default: 'auto' }, // auto or webgl2
     map: { type: 'string' }, // proving-ground, or the valley when left out
-    route: { type: 'string' }, // main or shortcut
+    route: { type: 'string' }, // main, shortcut or highway
+    way: { type: 'string' }, // 1 to climb the highway, -1 to come down it
     from: { type: 'string' }, // metres along the route
     to: { type: 'string' },
     tour: { type: 'string' }, // laps of the whole route, up and down, faster than life
     'sim-only': { type: 'boolean', default: false },
     headless: { type: 'boolean', default: false },
+    uncapped: { type: 'boolean', default: false }, // draws as fast as it can, which shows how much is in hand
   },
 });
 
@@ -49,14 +51,14 @@ if (!values['sim-only']) {
   const built = spawnSync(process.execPath, [viteBin, 'build', 'apps/client', '--mode', 'bench', '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   if (built.status !== 0) process.exit(built.status ?? 1);
   const server = await preview({ root: join(root, 'apps/client'), mode: 'bench', logLevel: 'error', build: { outDir: 'dist-bench' }, preview: { port: 4180, host: '127.0.0.1' } });
-  const browser = await openBrowser({ headless: values.headless });
+  const browser = await openBrowser({ headless: values.headless, uncapped: values.uncapped });
   report.displayCeilingFps = browser.ceiling;
   try {
     for (let run = 1; run <= Number(values.runs); run++) {
       const page = await browser.context.newPage();
       const query = new URLSearchParams({ bench: '1', seconds: values.seconds, warmup: values.warmup });
       if (values.backend === 'webgl2') query.set('backend', 'webgl2');
-      for (const key of ['map', 'route', 'from', 'to']) if (values[key]) query.set(key, values[key]);
+      for (const key of ['map', 'route', 'way', 'from', 'to']) if (values[key]) query.set(key, values[key]);
       if (values.tour) {
         query.delete('bench');
         query.set('tour', values.tour);
@@ -72,7 +74,7 @@ if (!values['sim-only']) {
       await page.waitForFunction(() => window.__bench !== undefined, undefined, { timeout: 30_000 });
       await page.bringToFront();
       const result = await page.evaluate(() => window.__bench);
-      report.client.push({ run, browser: browser.name, ...(values.route || values.from ? { route: values.route ?? 'main', from: Number(values.from ?? 0) } : {}), headless: values.headless, ...result });
+      report.client.push({ run, browser: browser.name, ...(values.route || values.from ? { route: values.route ?? 'main', from: Number(values.from ?? 0) } : {}), headless: values.headless, uncapped: values.uncapped, ...result });
       console.log(`Client run ${run}, ${result.backend}:`, { ceiling: browser.ceiling, fpsMedian: +result.fpsMedian.toFixed(1), ...result.intervalMs, stalls: result.stallsOver50ms, cpuP95: result.cpuFrameMs.p95 });
       await page.close();
     }

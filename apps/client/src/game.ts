@@ -1,7 +1,8 @@
-import { SoloDrive, type Drive, type InputFrame, type TowNotice } from '@switchback/netcode';
+import { JourneyDrive, SoloDrive, type Drive, type InputFrame, type TowNotice } from '@switchback/netcode';
 import type { ControlInput, Truck } from '@switchback/sim';
 import type { GameMap, Vec3 } from '@switchback/world';
 import * as THREE from 'three/webgpu';
+import type { GameAudio } from './audio/game-audio.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import { FrameStats } from './frame-stats.ts';
 import { KeyboardInput } from './input.ts';
@@ -14,16 +15,22 @@ import { Environment } from './render/environment.ts';
 import { Gates } from './render/gates.ts';
 import { TRUCK_COLOURS } from './render/palette.ts';
 import { Particles } from './render/particles.ts';
-import type { RendererHandle } from './render/renderer.ts';
-import type { Scenery } from './render/scenery.ts';
+import { createPropMaterial, type PropAsset } from './render/props.ts';
+import { EXPOSURE, type RendererHandle } from './render/renderer.ts';
+import { FAIR, type Atmosphere, type Scenery } from './render/scenery.ts';
 import { Tracks } from './render/tracks.ts';
+import { TrafficView } from './render/traffic.ts';
+import { Tunnel } from './render/tunnel.ts';
 import { Diagnostics, type NetReport } from './ui/diagnostics.ts';
 import { ExpeditionPanel } from './ui/expedition-panel.ts';
 import { Hud } from './ui/hud.ts';
 import { Labels } from './ui/labels.ts';
+import { SoundControl } from './ui/sound-control.ts';
 import { towPartner, TowPrompt } from './ui/tow-prompt.ts';
+import { TripLine } from './ui/trip-line.ts';
 
 const VELOCITY = { x: 0, y: 0, z: 0 };
+const NOTHING: readonly never[] = [];
 
 /** Draws whichever drive is running, solo or shared, and feeds it the player's input. */
 export class Game {
@@ -47,15 +54,19 @@ export class Game {
 
   private current: Drive;
   private readonly gfx: RendererHandle;
+  readonly audio: GameAudio;
+  private readonly look = new THREE.Vector3();
   private readonly asset: TruckAsset | null;
   private readonly scene = new THREE.Scene();
-  private readonly environment: Environment;
+  private readonly environment: Atmosphere;
   private readonly scenery: Scenery;
   private readonly particles = new Particles();
   private readonly tracks: Tracks;
-  private readonly barrels: Barrels;
-  private readonly gates: Gates;
+  private readonly barrels: Barrels | null;
+  private readonly gates: Gates | null;
   private readonly cable: Cable;
+  private readonly traffic: TrafficView | null;
+  private readonly tunnel: Tunnel | null;
   private readonly views = new Map<number, ActorView>();
   private readonly chase: ChaseCamera;
   private readonly input: KeyboardInput;
@@ -64,23 +75,41 @@ export class Game {
   private readonly panel: ExpeditionPanel;
   private readonly towPrompt: TowPrompt;
   private readonly diagnostics: Diagnostics;
+  /** Present on a journey. */
+  readonly trip: TripLine | null;
+  /** While the driver reads the map, the truck is brought to a stop and stays there. */
+  resting = false;
   private jumps = 0;
   private now = 0;
   private lastFrame = 0;
   private hiddenAt: number | null = null;
+  /** Whether anyone has driven since the truck was last set down. */
+  private driven = false;
 
-  constructor(gfx: RendererHandle, map: GameMap, scenery: Scenery, ui: HTMLElement, asset: TruckAsset | null) {
+  constructor(gfx: RendererHandle, start: Drive, scenery: Scenery, ui: HTMLElement, asset: TruckAsset | null, props: PropAsset & { reflections: THREE.Texture }, audio: GameAudio) {
+    const { map } = start.sim;
     this.gfx = gfx;
+    this.audio = audio;
     this.map = map;
     this.asset = asset;
-    this.current = new SoloDrive(map, map.spawns[1]);
+    this.current = start;
     this.scenery = scenery;
-    this.environment = new Environment(this.scene, scenery.haze, scenery.needsBackdrop);
+    this.environment = scenery.atmosphere?.(this.scene) ?? new Environment(this.scene, scenery.haze, scenery.needsBackdrop);
     this.tracks = new Tracks(map);
-    this.barrels = new Barrels(map.barrels);
-    this.gates = new Gates(map);
+    this.barrels = map.barrels.length > 0 ? new Barrels(map.barrels) : null;
+    this.gates = map.checkpoints.length > 0 ? new Gates(map) : null;
     this.cable = new Cable(map);
-    this.scene.add(scenery.group, this.barrels.mesh, this.gates.group, this.cable.group, this.tracks.mesh, this.particles.mesh);
+    this.scene.add(scenery.group, this.cable.group, this.tracks.mesh, this.particles.mesh);
+    if (this.barrels) this.scene.add(this.barrels.mesh);
+    if (this.gates) this.scene.add(this.gates.group);
+    const vehicles = (start.sim.traffic ?? start.sim.flow)?.vehicles;
+    if (vehicles) {
+      const material = createPropMaterial(props.atlas, props.reflections, true);
+      scenery.light(material);
+      this.traffic = new TrafficView(vehicles, props, material);
+      this.scene.add(this.traffic.group);
+    } else this.traffic = null;
+    this.tunnel = map.highway ? new Tunnel(map.highway) : null;
     if (asset) for (const material of [asset.body, asset.parts, asset.glass]) scenery.light(material);
     this.chase = new ChaseCamera(this.current.sim);
     attachMouseLook(gfx.renderer.domElement, this.chase);
@@ -89,12 +118,15 @@ export class Game {
     this.panel = new ExpeditionPanel(ui, (action) => this.current.act(action));
     this.towPrompt = new TowPrompt(ui);
     this.diagnostics = new Diagnostics(ui, gfx);
+    this.trip = start instanceof JourneyDrive ? new TripLine(start) : null;
+    new SoundControl(ui, audio, (text) => this.onHint?.(text));
     this.input = new KeyboardInput((action) => {
       if (action === 'camera') this.chase.cycle();
       if (action === 'diagnostics') this.diagnostics.toggle();
       if (action === 'ready') this.panel.toggleReady();
       if (action === 'tow') this.askOrAccept();
       if (action === 'release') this.current.act({ kind: 'release' });
+      if (action === 'sound') audio.toggleMute();
     });
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => this.onVisibility());
@@ -124,16 +156,44 @@ export class Game {
     const { renderer } = this.gfx;
     const { position } = this.local.pose;
     await this.scenery.prepare(position);
-    this.follow(position, 0);
+    this.follow(position, performance.now() / 1000);
+    this.traffic?.reveal();
+    this.scenery.reveal?.();
     await renderer.compileAsync(this.scene, this.chase.camera);
+    // Twice, because the first frame also uploads every buffer and draws the shadow map.
+    renderer.render(this.scene, this.chase.camera);
+    this.follow(position, performance.now() / 1000);
     renderer.render(this.scene, this.chase.camera);
     // Two animation frames let the browser finish presenting before the clock starts.
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   }
 
+  /** Sets the player down somewhere else, and goes on once everything around them is there. */
+  async move(go: () => void): Promise<void> {
+    this.stop();
+    go();
+    this.input.clear();
+    this.input.used = this.driven = false;
+    this.current.advance(0, this.sample);
+    this.current.takeShift?.();
+    this.snapView();
+    try {
+      await this.warmUp();
+    } finally {
+      this.start();
+    }
+  }
+
+  /** Calls back the next time that the player touches a driving key. */
+  whenDriving(then: () => void): void {
+    this.input.used = false;
+    this.onDriveOff = then;
+  }
+
   /** Runs a solo simulation ahead without rendering, for scripted drives. `cut` jumps the camera to the new place. */
   fastForward(ticks: number, cut = true): void {
-    if (this.current instanceof SoloDrive) for (let i = 0; i < ticks; i++) this.current.step(this.sample);
+    const { current } = this;
+    if (current instanceof SoloDrive || current instanceof JourneyDrive) for (let i = 0; i < ticks; i++) current.step(this.sample);
     if (!cut) return;
     this.current.advance(0, this.sample);
     this.snapView();
@@ -167,26 +227,52 @@ export class Game {
 
     const { current: drive, chase } = this;
     drive.advance(dt, this.sample);
+    const shift = drive.takeShift?.();
+    if (shift) this.shift(shift.x, shift.z);
     this.syncViews();
     const { local } = this;
-    if (local.jumps !== this.jumps) this.snapView();
+    if (local.jumps !== this.jumps) {
+      const carried = this.tunnel?.carried(local.pose.position) ?? null;
+      if (carried === null) this.snapView();
+      else {
+        this.jumps = local.jumps;
+        chase.carry(carried);
+      }
+    }
     const { truck } = drive;
     chase.update(local.pose.position, local.pose.rotation, truck?.forwardSpeed ?? 0, visualDt);
-    for (const actor of drive.actors.values()) this.views.get(actor.slot)!.update(actor, this.particles, this.tracks, chase.camera.position, this.now, visualDt);
-    this.barrels.update(drive.barrels);
+    if (this.tunnel) this.gfx.renderer.toneMappingExposure = this.tunnel.update(local.pose.position, visualDt) * EXPOSURE;
+    else if (this.scenery.exposure !== undefined) this.gfx.renderer.toneMappingExposure = this.scenery.exposure * EXPOSURE;
+    chase.camera.updateMatrixWorld();
+    const sky = this.scenery.climate ?? FAIR;
+    const traffic = drive.sim.traffic ?? drive.sim.flow;
+    if (traffic && this.traffic) {
+      this.traffic.sky = sky;
+      this.traffic.own = local.pose.position;
+      this.traffic.update(traffic.vehicles, drive.traffic, chase.camera, this.particles, this.now, visualDt);
+      this.scenery.shine?.(this.traffic.shining);
+    }
+    for (const actor of drive.actors.values()) this.views.get(actor.slot)!.update(actor, this.particles, this.tracks, chase.camera.position, this.now, visualDt, sky);
+    this.barrels?.update(drive.barrels);
     this.cable.update(drive.tow, drive.actors, visualDt);
     for (const notice of drive.takeNotices()) this.onNotice?.(notice);
     this.particles.update(this.now);
     this.tracks.update(this.now);
-    chase.camera.updateMatrixWorld();
     this.follow(local.pose.position, now / 1000);
+    this.audio.update({
+      drive, eye: chase.camera.position, look: chase.camera.getWorldDirection(this.look), rides: this.traffic?.rides ?? [],
+      tunnel: this.tunnel?.depth(chase.camera.position) ?? this.scenery.enclosed ?? -Infinity, handbrake: this.input.handbrake, dt: visualDt,
+      climate: sky, happenings: drive instanceof JourneyDrive ? drive.happenings.take() : NOTHING, soundings: this.scenery.soundings ?? NOTHING,
+    });
     if (truck) {
-      this.gates.update(truck.progress.checkpoint, this.now);
-      this.hud.update(truck, { state: drive.expedition, slot: drive.slot, tick: drive.tick }, this.input.lowRange, this.input.recoverProgress, visualDt);
+      this.gates?.update(truck.progress.checkpoint, this.now);
+      this.hud.update(truck, { state: drive.expedition, slot: drive.slot, tick: drive.tick }, this.input.lowRange, this.input.recoverProgress, visualDt, this.trip?.read(this.now));
     }
-    if (this.input.used && this.onDriveOff) {
-      this.onDriveOff();
+    if (this.input.used) {
+      this.driven = true;
+      const { onDriveOff } = this;
       this.onDriveOff = null;
+      onDriveOff?.();
     }
     this.labels.update(drive.actors, this.names, chase.camera);
     this.panel.update(drive, this.names, this.now);
@@ -214,12 +300,20 @@ export class Game {
     VELOCITY.x = state[7]!;
     VELOCITY.z = state[9]!;
     this.environment.follow(position, this.chase.camera.position);
+    this.scenery.ride?.(position, this.local.pose.rotation);
     this.scenery.update(position, VELOCITY, this.chase.camera, now);
   }
 
-  private readonly sample = (truck: Truck): InputFrame => ({
-    ...(this.autopilot?.(truck) ?? this.input.sample()), recover: this.input.tickRecovery(),
-  });
+  private readonly sample = (truck: Truck): InputFrame => {
+    const wanted = this.autopilot?.(truck) ?? this.input.sample();
+    // Journeys seldom start on level ground, so the truck stays where it is until somebody drives.
+    const parked = this.trip !== null && !this.autopilot && !this.driven;
+    if (this.resting && !this.autopilot) {
+      const rolls = Math.abs(truck.forwardSpeed) > 0.6;
+      return { ...wanted, throttle: 0, steer: 0, brake: rolls && truck.forwardSpeed > 0 ? 0.6 : 0, handbrake: !rolls, recover: false, horn: false };
+    }
+    return { ...wanted, handbrake: wanted.handbrake || parked, recover: this.input.tickRecovery(), horn: this.input.horn };
+  };
 
   /** Keeps one view per truck in the drive. */
   private syncViews(): void {
@@ -236,6 +330,16 @@ export class Game {
       this.views.set(actor.slot, view);
       this.scene.add(view.truck.root);
     }
+  }
+
+  /** Moves everything that has been drawn along with a world that was given a new middle. */
+  private shift(dx: number, dz: number): void {
+    this.chase.shift(dx, dz);
+    this.traffic?.shift(dx, dz);
+    this.audio.shift(dx, dz);
+    this.particles.shift(dx, dz);
+    this.tracks.shift(dx, dz);
+    for (const view of this.views.values()) view.shift(dx, dz);
   }
 
   private snapView(): void {

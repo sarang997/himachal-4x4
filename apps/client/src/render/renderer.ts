@@ -10,18 +10,21 @@ export interface RendererHandle {
   resize(): void;
 }
 
+/** Exposure in the open. Tunnels darken it. */
+export const EXPOSURE = 1.05;
 /** Retina displays render at most this many pixels. */
 const MAX_PIXELS = 1600 * 900;
 
 export async function createRenderer(canvas: HTMLCanvasElement, onLost: (reason: string) => void): Promise<RendererHandle> {
   const forced = new URLSearchParams(location.search).get('backend') === 'webgl2';
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: forced, powerPreference: 'high-performance' });
+  // Soft edges of leaves leave the canvas partly clear, and the page must not show through.
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, alpha: false, forceWebGL: forced, powerPreference: 'high-performance' });
   renderer.onDeviceLost = (info) => onLost(info.message || 'The graphics device was lost.');
   await renderer.init();
 
   const webgpu = 'isWebGPUBackend' in renderer.backend && renderer.backend.isWebGPUBackend === true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 

@@ -1,4 +1,4 @@
-import { createPose, multiplyQuat, type TruckPose } from '@switchback/sim';
+import { createPose, multiplyQuat, type TruckPose, type Vehicle } from '@switchback/sim';
 import type { Quat, Vec3 } from '@switchback/world';
 
 export interface BodyPose {
@@ -111,6 +111,14 @@ export class TruckTrack {
     this.residual.clear();
   }
 
+  /** Moves history along with a world that has been given a new middle. */
+  rebase(dx: number, dz: number): void {
+    for (const { position } of [this.previous, this.current]) {
+      position.x += dx;
+      position.z += dz;
+    }
+  }
+
   /** Replaces the current pose with a corrected one. Returns how far it moved. */
   correct(read: (out: TruckPose) => void): number {
     const before = structuredClone(this.current);
@@ -146,6 +154,20 @@ export class BodyTrack {
     this.residual.clear();
   }
 
+  /** Moves history along with a world that has been given a new middle. */
+  rebase(dx: number, dz: number): void {
+    for (const { position } of [this.previous, this.current]) {
+      position.x += dx;
+      position.z += dz;
+    }
+  }
+
+  /** Metres from the newest pose to a point. */
+  gap(p: Vec3): number {
+    const at = this.current.position;
+    return Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z);
+  }
+
   correct(p: Vec3, q: Quat): void {
     const before = structuredClone(this.current);
     Object.assign(this.current.position, { x: p.x, y: p.y, z: p.z });
@@ -163,5 +185,50 @@ export class BodyTrack {
     this.residual.fade(dt);
     this.residual.apply(view);
     return view;
+  }
+}
+
+/** Further than this between ticks is a trip through the tunnel, not motion. */
+const VEHICLE_JUMP = 4;
+
+/** Everyone else on the highway, blended for display. */
+export class TrafficTracks {
+  readonly views: readonly BodyPose[];
+  private readonly traffic: { readonly vehicles: readonly Vehicle[] } | null;
+  private readonly tracks: BodyTrack[];
+
+  constructor(traffic: { readonly vehicles: readonly Vehicle[] } | null) {
+    this.traffic = traffic;
+    this.tracks = (traffic?.vehicles ?? []).map((v) => {
+      const track = new BodyTrack();
+      track.snap(v.position, v.rotation);
+      return track;
+    });
+    this.views = this.tracks.map((t) => t.view);
+  }
+
+  record(): void {
+    this.traffic?.vehicles.forEach((v, i) => {
+      const track = this.tracks[i]!;
+      if (track.gap(v.position) > VEHICLE_JUMP) track.snap(v.position, v.rotation);
+      else track.record(v.position, v.rotation);
+    });
+  }
+
+  correct(): void {
+    this.traffic?.vehicles.forEach((v, i) => {
+      const track = this.tracks[i]!;
+      if (track.gap(v.position) > VEHICLE_JUMP * 2) track.snap(v.position, v.rotation);
+      else track.correct(v.position, v.rotation);
+    });
+  }
+
+  /** Moves history along with a world that has been given a new middle. */
+  rebase(dx: number, dz: number): void {
+    for (const t of this.tracks) t.rebase(dx, dz);
+  }
+
+  display(alpha: number, dt: number): void {
+    for (const t of this.tracks) t.display(alpha, dt);
   }
 }

@@ -2,6 +2,8 @@ node_modules/
 dist/
 dist-bench/
 dist-test/
+dist-himachal/
+dist-himachal-test/
 .env
 .env.local
 test-results/
@@ -10,3 +12,4 @@ bench/reports/*.json
 .DS_Store
 *.log
 __pycache__/
+.cache/

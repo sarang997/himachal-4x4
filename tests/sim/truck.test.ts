@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIGURE_EIGHT, NEUTRAL_INPUT, PROVING_LAP, RouteDriver, scriptedInput, STATIC_LENGTH, TUNING, yawOf } from '@switchback/sim';
-import { heightAt, PROVING_GROUND, Surface } from '@switchback/world';
+import { heightAt, PROVING_GROUND, Surface, type GameMap, type SurfaceId } from '@switchback/world';
 import { launch, map, report, rig } from './helpers.ts';
 
 const pos = (t: { body: { translation(): { x: number; y: number; z: number } } }) => ({ ...t.body.translation() });
@@ -221,6 +221,28 @@ describe('driving', () => {
     expect(dry).toBeGreaterThan(6.2);
     expect(dry).toBeLessThan(9);
     expect(mud).toBeGreaterThan(dry * 1.4);
+  });
+
+  it('stops shorter and rolls further on tarmac than on gravel', async () => {
+    const on = async (surface: SurfaceId): Promise<{ stop: number; roll: number }> => {
+      const ground: GameMap = { ...map, surfaceAt: () => surface };
+      const braked = await rig({ x: 0, z: -40, yaw: 0 }, 1, ground);
+      launch(braked.truck, 14);
+      const from = pos(braked.truck).z;
+      expect(braked.until(() => braked.truck.forwardSpeed < 0.3, 15, { brake: 1 })).toBe(true);
+      const free = await rig({ x: 0, z: -40, yaw: 0 }, 1, ground);
+      launch(free.truck, 8);
+      free.run(2, {});
+      return { stop: pos(braked.truck).z - from, roll: free.truck.forwardSpeed };
+    };
+    const gravel = await on(Surface.Gravel);
+    const tarmac = await on(Surface.Tarmac);
+    report('50 km/h stop on gravel', gravel.stop, 'm');
+    report('50 km/h stop on tarmac', tarmac.stop, 'm');
+    // Ideal stop on tarmac is v^2 / 2 mu g = 10 m.
+    expect(tarmac.stop).toBeGreaterThan(9.6);
+    expect(tarmac.stop).toBeLessThan(gravel.stop * 0.9);
+    expect(tarmac.roll).toBeGreaterThan(gravel.roll);
   });
 
   it('spins its wheels in mud when given too much throttle', async () => {

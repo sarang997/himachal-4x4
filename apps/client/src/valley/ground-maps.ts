@@ -1,4 +1,5 @@
-import { lerp, smoothstep, Surface, valueNoise, wild, type ValleyData } from '@switchback/world';
+import { lerp, smoothstep, Surface, valueNoise, wild, type BoxProp, type ValleyData } from '@switchback/world';
+import { bakeLanes } from './lanes.ts';
 
 /** Direction to the sun as a unit vector. Shared by the light, the sky and the shadows baked here. */
 export const SUN = (() => {
@@ -14,6 +15,8 @@ export interface GroundMaps {
   readonly cover: Uint8Array<ArrayBuffer>;
   /** Ground normal X and Z, sunlight past the hills, and sunlight past the trees. */
   readonly light: Uint8Array<ArrayBuffer>;
+  /** Where the highway runs, as 16-bit floats. See lanes.ts. */
+  readonly lanes: Uint16Array<ArrayBuffer>;
 }
 
 const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
@@ -38,7 +41,7 @@ export function bakeGroundMaps(data: ValleyData, size: number): GroundMaps {
       const h = heights[k]!;
       const o = k * 4;
       const muddy = s === Surface.Bog ? 1 : s === Surface.Mud ? 0.5 : 0;
-      cover[o] = byte(s === Surface.Gravel ? 1 : 0);
+      cover[o] = byte(s === Surface.Gravel || s === Surface.Tarmac ? 1 : 0);
       cover[o + 1] = byte(muddy);
       cover[o + 2] = byte(Math.max(wetness(ix, iz, h), muddy === 1 ? 0.9 : muddy * 0.7));
       cover[o + 3] = byte(trailDistance[k]! / 8);
@@ -55,7 +58,8 @@ export function bakeGroundMaps(data: ValleyData, size: number): GroundMaps {
 
   castHillShadows(heights, size, light);
   castTreeShadows(props, size, light);
-  return { size, cover, light };
+  castBuildingShadows(props, heights, size, light);
+  return { size, cover, light, lanes: bakeLanes(data.highway, size) };
 }
 
 /** Sweeps away from the sun, carrying the height of the shadow edge from row to row. */
@@ -108,6 +112,38 @@ function castTreeShadows(props: ValleyData['props'], size: number, light: Uint8A
     }
   }
   for (let k = 0; k < lit.length; k++) light[k * 4 + 3] = byte(lit[k]!);
+}
+
+/** Smallest thing beside the road whose shadow is worth keeping at a distance, by its half height and half width. */
+const BULK = { tall: 0.9, wide: 0.7 } as const;
+
+/** Darkens every texel from which a straight line to the sun meets a building. */
+function castBuildingShadows(props: ValleyData['props'], heights: Float32Array, size: number, light: Uint8Array): void {
+  const half = (size - 1) / 2;
+  const boxes = props.filter((p): p is BoxProp => p.kind === 'box' && p.half.y > BULK.tall && Math.max(p.half.x, p.half.z) > BULK.wide);
+  for (const { position: p, half: h, facing = { x: 0, z: 1 } } of boxes) {
+    const flat = Math.hypot(SUN.x, SUN.z);
+    const reach = Math.min(40, ((p.y + h.y) * flat) / SUN.y);
+    const wide = Math.hypot(h.x, h.z) + 1;
+    const [ex, ez] = [p.x - (SUN.x / flat) * reach, p.z - (SUN.z / flat) * reach];
+    // The sun's direction in the box's own axes.
+    const s = [SUN.x * facing.z - SUN.z * facing.x, SUN.y, SUN.x * facing.x + SUN.z * facing.z] as const;
+    const size3 = [h.x, h.y, h.z] as const;
+    for (let iz = Math.max(0, Math.floor(Math.min(p.z, ez) - wide + half)); iz <= Math.min(size - 1, Math.max(p.z, ez) + wide + half); iz++) {
+      for (let ix = Math.max(0, Math.floor(Math.min(p.x, ex) - wide + half)); ix <= Math.min(size - 1, Math.max(p.x, ex) + wide + half); ix++) {
+        const k = iz * size + ix;
+        const [dx, dy, dz] = [ix - half - p.x, heights[k]! + 0.05 - p.y, iz - half - p.z];
+        const o = [dx * facing.z - dz * facing.x, dy, dx * facing.x + dz * facing.z] as const;
+        let [near, far] = [0, 1e9];
+        for (let a = 0; a < 3; a++) {
+          const [t0, t1] = [(-size3[a]! - o[a]!) / s[a]!, (size3[a]! - o[a]!) / s[a]!];
+          near = Math.max(near, Math.min(t0, t1));
+          far = Math.min(far, Math.max(t0, t1));
+        }
+        if (near < far) light[k * 4 + 3] = Math.min(light[k * 4 + 3]!, 30);
+      }
+    }
+  }
 }
 
 export interface FarLand {

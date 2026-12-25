@@ -1,10 +1,12 @@
-import { sanitizeInput, TRUCK_STATE_SIZE, type Bumper, type ControlInput, type TruckState } from '@switchback/sim';
+import { F, Mode, sanitizeInput, TRUCK_STATE_SIZE, VEHICLE_STATE_SIZE, type Bumper, type ControlInput, type TruckState } from '@switchback/sim';
 import type { TowState } from './towing.ts';
 
 /** One tick of input for a given server tick. */
 export interface InputFrame extends ControlInput {
   /** Puts the truck back at its last safe pose before the tick runs. */
   recover: boolean;
+  /** Sounds the horn. It changes nothing in the simulation, and travels here so that everyone can hear it. */
+  horn?: boolean;
 }
 
 export const MAX_INPUT_FRAMES = 48;
@@ -16,7 +18,7 @@ function writeFrame(view: DataView, at: number, f: Readonly<InputFrame>): void {
   view.setUint8(at, Math.round(c.throttle * 255));
   view.setUint8(at + 1, Math.round(c.brake * 255));
   view.setInt8(at + 2, Math.round(c.steer * 127));
-  view.setUint8(at + 3, (c.handbrake ? 1 : 0) | (c.lowRange ? 2 : 0) | (f.recover ? 4 : 0));
+  view.setUint8(at + 3, (c.handbrake ? 1 : 0) | (c.lowRange ? 2 : 0) | (f.recover ? 4 : 0) | (f.horn ? 8 : 0));
 }
 
 function readFrame(view: DataView, at: number): InputFrame {
@@ -28,6 +30,7 @@ function readFrame(view: DataView, at: number): InputFrame {
     handbrake: (flags & 1) !== 0,
     lowRange: (flags & 2) !== 0,
     recover: (flags & 4) !== 0,
+    horn: (flags & 8) !== 0,
   };
 }
 
@@ -82,6 +85,8 @@ export interface Snapshot {
   trucks: TruckSnapshot[];
   barrels: BarrelSnapshot[];
   tow: TowState | null;
+  /** States of every vehicle on the highway, one after another. */
+  traffic: Float32Array;
 }
 
 export const BARREL_STATE_SIZE = 13;
@@ -91,9 +96,12 @@ const TRUCK_BYTES = TRUCK_HEADER + FRAME_BYTES + TRUCK_STATE_SIZE * 4;
 const BARREL_BYTES = 1 + BARREL_STATE_SIZE * 4;
 /** Slots and bumpers, then cable length and tension. A lone byte says that there is no tow. */
 const TOW_BYTES = 12;
+/** A vehicle that drives itself needs only its place on the road. One knocked loose also has a pose and velocity. */
+const LANE_FLOATS = F.pose - 1;
+const vehicleBytes = (mode: number): number => 1 + (mode === Mode.Lane ? LANE_FLOATS : VEHICLE_STATE_SIZE - 1) * 4;
 
 export function encodeSnapshot(s: Readonly<Snapshot>): Uint8Array {
-  const out = new Uint8Array(SNAPSHOT_HEADER + s.trucks.length * TRUCK_BYTES + s.barrels.length * BARREL_BYTES + (s.tow ? TOW_BYTES : 1));
+  const out = new Uint8Array(SNAPSHOT_HEADER + s.trucks.length * TRUCK_BYTES + s.barrels.length * BARREL_BYTES + (s.tow ? TOW_BYTES : 1) + trafficBytes(s.traffic));
   const view = new DataView(out.buffer);
   view.setUint32(0, s.tick, true);
   view.setUint8(4, s.trucks.length);
@@ -119,7 +127,39 @@ export function encodeSnapshot(s: Readonly<Snapshot>): Uint8Array {
     view.setFloat32(at + 4, s.tow.length, true);
     view.setFloat32(at + 8, s.tow.tension, true);
   }
+  at += s.tow ? TOW_BYTES : 1;
+  view.setUint8(at++, s.traffic.length / VEHICLE_STATE_SIZE);
+  for (let k = 0; k < s.traffic.length; k += VEHICLE_STATE_SIZE) {
+    const mode = s.traffic[k]!;
+    view.setUint8(at++, mode);
+    const last = mode === Mode.Lane ? LANE_FLOATS : VEHICLE_STATE_SIZE - 1;
+    for (let i = 1; i <= last; i++, at += 4) view.setFloat32(at, s.traffic[k + i]!, true);
+  }
   return out;
+}
+
+function trafficBytes(traffic: Float32Array): number {
+  let bytes = 1;
+  for (let k = 0; k < traffic.length; k += VEHICLE_STATE_SIZE) bytes += vehicleBytes(traffic[k]!);
+  return bytes;
+}
+
+/** Reads the vehicles that end a snapshot, or returns null when they do not fill the rest of it exactly. */
+function readTraffic(view: DataView, start: number): Float32Array | null {
+  if (start >= view.byteLength) return null;
+  const count = view.getUint8(start);
+  const out = new Float32Array(count * VEHICLE_STATE_SIZE);
+  let at = start + 1;
+  for (let k = 0; k < out.length; k += VEHICLE_STATE_SIZE) {
+    if (at >= view.byteLength) return null;
+    const mode = view.getUint8(at);
+    if (mode > Mode.Return || at + vehicleBytes(mode) > view.byteLength) return null;
+    out[k] = mode;
+    at++;
+    const last = mode === Mode.Lane ? LANE_FLOATS : VEHICLE_STATE_SIZE - 1;
+    for (let i = 1; i <= last; i++, at += 4) out[k + i] = view.getFloat32(at, true);
+  }
+  return at === view.byteLength ? out : null;
 }
 
 export function decodeSnapshot(bytes: unknown): Snapshot | null {
@@ -130,7 +170,9 @@ export function decodeSnapshot(bytes: unknown): Snapshot | null {
   const towAt = SNAPSHOT_HEADER + trucks * TRUCK_BYTES + barrels * BARREL_BYTES;
   if (bytes.length <= towAt) return null;
   const towKind = view.getUint8(towAt);
-  if (towKind > 2 || bytes.length !== towAt + (towKind === 0 ? 1 : TOW_BYTES)) return null;
+  if (towKind > 2 || bytes.length < towAt + (towKind === 0 ? 1 : TOW_BYTES)) return null;
+  const traffic = readTraffic(view, towAt + (towKind === 0 ? 1 : TOW_BYTES));
+  if (!traffic) return null;
   let at = SNAPSHOT_HEADER;
   const floats = (n: number): Float32Array => {
     const a = new Float32Array(n);
@@ -138,6 +180,7 @@ export function decodeSnapshot(bytes: unknown): Snapshot | null {
     return a;
   };
   return {
+    traffic,
     tick: view.getUint32(0, true),
     trucks: Array.from({ length: trucks }, () => {
       const head = view.getUint8(at);

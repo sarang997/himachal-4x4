@@ -41,7 +41,7 @@ function rockMaterial(sunlight: Sunlight, detail: THREE.DataArrayTexture, from: 
 }
 
 /** A sphere cut by random planes, which leaves flat faces and blunt edges. */
-function buildRock(shape: number, detail: number): THREE.BufferGeometry {
+export function buildRock(shape: number, detail: number): THREE.BufferGeometry {
   const rock = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute('uv').deleteAttribute('normal'));
   const p = rock.getAttribute('position');
   const planes = Array.from({ length: 13 }, (_, i) => {

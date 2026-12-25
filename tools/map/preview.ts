@@ -10,7 +10,7 @@ console.log(`generated in ${(performance.now() - began).toFixed(0)} ms`);
 const n = map.cells + 1;
 const h = (x: number, z: number): number => map.heights[Math.min(n - 1, Math.max(0, z)) * n + Math.min(n - 1, Math.max(0, x))]!;
 const COLOUR: Record<number, [number, number, number]> = {
-  [Surface.Gravel]: [214, 188, 142], [Surface.Grass]: [122, 142, 82], [Surface.Mud]: [110, 72, 44], [Surface.Bog]: [58, 34, 22], [Surface.Rock]: [150, 146, 140], [Surface.Water]: [70, 130, 170],
+  [Surface.Gravel]: [214, 188, 142], [Surface.Grass]: [122, 142, 82], [Surface.Mud]: [110, 72, 44], [Surface.Bog]: [58, 34, 22], [Surface.Rock]: [150, 146, 140], [Surface.Tarmac]: [64, 66, 72], [Surface.Water]: [70, 130, 170],
 };
 const raw = Buffer.alloc((n * 3 + 1) * n);
 // North (+Z) is up and +X is to the left, which is how the ground looks to someone facing north from above.
@@ -49,7 +49,7 @@ head.set([8, 2, 0, 0, 0], 8);
 writeFileSync(process.argv[2] ?? 'valley.png', Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
 
 console.log({ trees, props: map.props.length });
-for (const t of map.trails) {
+for (const t of [...map.trails, map.highway!.road]) {
   let steepest = 0;
   let climb = 0;
   let where = 0;

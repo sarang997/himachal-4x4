@@ -1,5 +1,5 @@
 import { NEUTRAL_INPUT, type ControlInput } from './controls.ts';
-import type { Trail } from '@switchback/world';
+import type { Highway, Trail } from '@switchback/world';
 import { clamp, yawOf } from './math.ts';
 import type { Truck } from './truck.ts';
 
@@ -23,6 +23,8 @@ export interface Waypoint {
   /** Target speed in m/s on the way to this point. */
   readonly speed: number;
   readonly lowRange?: boolean;
+  /** A place deep in a tunnel. It is passed once the truck has come out of the other end. */
+  readonly tunnel?: boolean;
 }
 
 /** Simple closed-loop driver used by tests and benchmarks. Deterministic for a given truck state. */
@@ -50,7 +52,8 @@ export class RouteDriver {
     const p = truck.body.translation();
     const dx = target.x - p.x;
     const dz = target.z - p.z;
-    if (Math.hypot(dx, dz) < 4) {
+    const gap = Math.hypot(dx, dz);
+    if (target.tunnel ? gap > 200 : gap < 4) {
       this.index++;
       if (this.loop && this.finished) {
         this.index = 0;
@@ -104,6 +107,17 @@ export function followTrail(trail: Trail, topSpeed: number, options: { from?: nu
 export function thereAndBack(trail: Trail, options: { from?: number; to?: number; aside?: number; up?: number; down?: number } = {}): Waypoint[] {
   const { from = 20, to = trail.count - 40, aside = 0, up = 11, down = 9 } = options;
   return [...followTrail(trail, up, { from, to, offset: -aside }), ...followTrail(trail, down, { from: to, to: from, offset: aside })];
+}
+
+/** Once around the highway in the left-hand lane and through the tunnel, starting just outside a mouth. `way` 1 climbs. */
+export function highwayLap({ road, lane, portals }: Highway, way: 1 | -1, topSpeed: number): Waypoint[] {
+  const [low, high] = [portals[0] + 26, portals[1] - 14];
+  const [from, to] = way === 1 ? [low, high] : [portals[1] - 26, portals[0] + 14];
+  const end = way === 1 ? portals[1] : portals[0];
+  const x = road.x[end]!;
+  const h = way * Math.sign(road.x[portals[1]]! - road.x[portals[1] - 5]!);
+  // The mouths face along X, so the lane is a plain shift along Z.
+  return [...followTrail(road, topSpeed, { from, to, offset: way * lane }), { x: x + h * 6, z: road.z[end]! - h * lane, speed: topSpeed, tunnel: true }];
 }
 
 /** Two loops around points either side of the spawn pad. */

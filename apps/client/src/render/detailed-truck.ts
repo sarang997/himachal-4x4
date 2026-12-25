@@ -1,6 +1,6 @@
 import { STATIC_LENGTH, TUNING, WHEEL_POSITIONS, type TruckPose } from '@switchback/sim';
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, mx_noise_float, positionGeometry, smoothstep, step, texture, uniform, vec3 } from 'three/tsl';
+import { attribute, float, mix, mx_noise_float, normalGeometry, positionGeometry, smoothstep, step, texture, uniform, vec3 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PALETTE } from './palette.ts';
@@ -27,6 +27,9 @@ class Look {
   /** Brightness of the head, stop, reverse and amber lamps. */
   readonly lamps = new THREE.Vector4(1.1, 0.12, 0, 0.12);
   dust = 0.3;
+  /** Water on the bodywork, and snow on whatever faces up. */
+  readonly soaked = new THREE.Vector2();
+  dim = 0;
 
   constructor(colour: number) {
     this.colour = new THREE.Color(colour);
@@ -58,6 +61,7 @@ function createMaterials(occlusion: THREE.Texture, reflections: THREE.Texture): 
   const colour = uniform(new THREE.Color()).onObjectUpdate((frame) => lookOf(frame).colour);
   const lamps = uniform(new THREE.Vector4()).onObjectUpdate((frame) => lookOf(frame).lamps);
   const dust = uniform(0).onObjectUpdate((frame) => lookOf(frame).dust);
+  const soaked = uniform(new THREE.Vector2()).onObjectUpdate((frame) => lookOf(frame).soaked);
   const base = attribute<'vec3'>('color', 'vec3');
   const surface = attribute<'vec3'>('_surface', 'vec3');
   const roughness = surface.x;
@@ -74,17 +78,19 @@ function createMaterials(occlusion: THREE.Texture, reflections: THREE.Texture): 
   const low = smoothstep(-0.1, 1.15, positionGeometry.y).oneMinus();
   const film = low.mul(low).mul(0.85).add(shade.oneMinus().mul(0.35)).add(0.06).mul(patches.mul(0.7).add(0.55)).mul(dust).mul(isLamp.oneMinus()).clamp(0, 0.92);
   const clean = mix(base, colour, isPaint);
-  body.colorNode = mix(clean, vec3(dustColour.r, dustColour.g, dustColour.b), film).mul(shade.mul(0.35).add(0.65));
+  // Snow settles on level parts first and grows into patches.
+  const crust = smoothstep(0.55, 0.9, normalGeometry.y).mul(smoothstep(0.75, 0.35, patches.mul(0.6).add(soaked.y.oneMinus().mul(0.75)))).mul(smoothstep(0, 0.15, soaked.y)).mul(isLamp.oneMinus());
+  body.colorNode = mix(mix(clean, vec3(dustColour.r, dustColour.g, dustColour.b), film).mul(shade.mul(0.35).add(0.65)).mul(soaked.x.mul(-0.2).add(1)), vec3(0.86, 0.9, 0.95), crust);
   body.aoNode = shade;
-  body.roughnessNode = mix(roughness, float(0.95), film);
-  body.metalnessNode = metal.mul(isLamp.oneMinus()).mul(film.oneMinus());
+  body.roughnessNode = mix(mix(roughness, float(0.95), film).mul(soaked.x.mul(-0.45).add(1)), float(0.8), crust);
+  body.metalnessNode = metal.mul(isLamp.oneMinus()).mul(film.oneMinus()).mul(crust.oneMinus());
   const level = mix(mix(mix(lamps.x, lamps.y, step(0.5, metal)), lamps.z, step(1.5, metal)), lamps.w, step(2.5, metal));
   body.emissiveNode = base.mul(isLamp).mul(level);
 
   const parts = new THREE.MeshStandardNodeMaterial({ envMap: reflections, envMapIntensity: 0.6 });
   const grime = dust.mul(0.42).mul(mx_noise_float(positionGeometry.mul(9)).mul(0.5).add(0.75)).clamp(0, 0.8);
   parts.colorNode = mix(base, vec3(dustColour.r, dustColour.g, dustColour.b), grime);
-  parts.roughnessNode = mix(roughness, float(0.95), grime);
+  parts.roughnessNode = mix(roughness, float(0.95), grime).mul(soaked.x.mul(-0.4).add(1));
   parts.metalnessNode = metal.mul(grime.oneMinus());
 
   const glass = new THREE.MeshStandardNodeMaterial({ envMap: reflections, envMapIntensity: 1.2, transparent: true, depthWrite: false, metalness: 0 });
@@ -142,7 +148,8 @@ export class DetailedTruck implements TruckView {
   pose(pose: TruckPose): void {
     this.root.position.copy(pose.position);
     this.root.quaternion.copy(pose.rotation);
-    this.look.lamps.y = pose.braking ? 2.6 : 0.12;
+    this.look.lamps.x = 1.1 + this.look.dim * 3;
+    this.look.lamps.y = (pose.braking ? 2.6 : 0.12) + this.look.dim * 0.8;
     this.look.lamps.z = pose.reversing ? 2 : 0.02;
 
     for (let axle = 0; axle < 2; axle++) {
@@ -180,6 +187,11 @@ export class DetailedTruck implements TruckView {
 
   setDust(amount: number): void {
     this.look.dust = amount;
+  }
+
+  setWeather(wet: number, snow: number, dim: number): void {
+    this.look.soaked.set(wet, snow);
+    this.look.dim = dim;
   }
 
   setDistance(metres: number): void {

@@ -5,7 +5,8 @@ import { root, viteBin } from '../scripts/processes.mjs';
 import { openBrowser } from './browser.mjs';
 
 const PORT = 4197;
-const seconds = Number(process.argv[2] ?? 30);
+const seconds = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 30);
+const headless = process.argv.includes('--headless');
 process.env.BUILD_DIR = 'dist-test';
 for (const app of ['client', 'server']) {
   const built = spawnSync(process.execPath, [viteBin, 'build', `apps/${app}`, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
@@ -18,7 +19,7 @@ let bots = null;
 process.on('exit', () => { server.kill(); bots?.kill(); });
 await new Promise((ready) => server.stdout.once('data', ready));
 
-const browser = await openBrowser();
+const browser = await openBrowser({ headless });
 const page = await browser.context.newPage();
 await page.goto(`http://127.0.0.1:${PORT}/`);
 await page.waitForSelector('html[data-ready=true]', { timeout: 30_000 });

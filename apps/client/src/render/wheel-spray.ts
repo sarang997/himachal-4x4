@@ -26,7 +26,14 @@ const tone = (hex: number, k: number): THREE.Color => new THREE.Color(hex).multi
 const KINDS: Partial<Record<SurfaceId, Kind>> = {
   [Surface.Gravel]: { colour: tone(0xd2b98f, 0.95), roll: 0.75, slide: 2.6, gravity: 0, life: 2.1, size: 1.45, opacity: 0.5 },
   [Surface.Grass]: { colour: tone(0xb3a273, 0.8), roll: 0.22, slide: 1.8, gravity: 0.3, life: 1.4, size: 0.95, opacity: 0.36 },
+  // Only a sliding tyre smokes on tarmac.
+  [Surface.Tarmac]: { colour: new THREE.Color(0.62, 0.62, 0.63), roll: 0, slide: 1.5, gravity: 0, life: 1.7, size: 1.2, opacity: 0.32 },
   [Surface.Mud]: { colour: tone(PALETTE.mud, 0.8), roll: 0.7, slide: 5, gravity: 9.8, life: 0.75, size: 0.13, opacity: 0.95 },
+  [Surface.Soil]: { colour: tone(0xc2a27a, 0.92), roll: 0.55, slide: 2.8, gravity: 0, life: 1.9, size: 1.3, opacity: 0.46 },
+  [Surface.Sand]: { colour: tone(0xd8c8a4, 0.95), roll: 0.6, slide: 4, gravity: 2.2, life: 0.9, size: 0.8, opacity: 0.45 },
+  [Surface.Snow]: { colour: new THREE.Color(0.93, 0.95, 0.98), roll: 0.8, slide: 5, gravity: 3.2, life: 0.9, size: 0.7, opacity: 0.55 },
+  [Surface.Slush]: { colour: new THREE.Color(0.7, 0.74, 0.78), roll: 2.2, slide: 4, gravity: 9.8, life: 0.6, size: 0.24, opacity: 0.55 },
+  [Surface.WetTarmac]: { colour: new THREE.Color(0.75, 0.78, 0.8), roll: 1.1, slide: 1.6, gravity: 1.6, life: 0.7, size: 0.75, opacity: 0.2 },
   [Surface.Water]: { colour: new THREE.Color(0.78, 0.86, 0.88), roll: 3.2, slide: 4, gravity: 9.8, life: 0.7, size: 0.3, opacity: 0.45 },
 };
 

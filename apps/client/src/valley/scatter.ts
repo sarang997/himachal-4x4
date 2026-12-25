@@ -1,6 +1,7 @@
 import type { Vec3 } from '@switchback/world';
 import * as THREE from 'three/webgpu';
-import { attribute, cameraViewMatrix, normalGeometry, normalize, positionGeometry, step, uniform, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraViewMatrix, normalGeometry, normalize, positionGeometry, step, vec3, vec4 } from 'three/tsl';
+import { uniform } from '../render/shared.ts';
 
 /** One planted object: where it stands, how big it is and how it differs from its neighbours. */
 export interface Placement {

@@ -38,7 +38,8 @@ export class Hud {
     this.bar = this.recovery.querySelector('span')!;
   }
 
-  update(truck: Truck, run: Run, lowRequested: boolean, recoverProgress: number, dt: number): void {
+  /** `trip` says where on a journey the truck is, if it is on one. */
+  update(truck: Truck, run: Run, lowRequested: boolean, recoverProgress: number, dt: number, trip = ''): void {
     const v = truck.body.linvel();
     const kmh = Math.round(Math.hypot(v.x, v.z) * 3.6);
     set(this.speed, String(kmh));
@@ -51,7 +52,9 @@ export class Hud {
     this.range.classList.toggle('low', truck.isLowRange && !waiting);
     this.range.classList.toggle('waiting', waiting);
 
-    set(this.gate, [this.runLine(run), this.nextGate(truck)].filter(Boolean).join('   '));
+    const line = [this.runLine(run), this.nextGate(truck), trip].filter(Boolean).join('   ');
+    set(this.gate, line);
+    this.gate.hidden = line === '';
 
     const tipped = truck.uprightness < 0.35;
     const spinning = kmh < 2 && truck.wheels.some((w) => w.contact && Math.abs(w.slideSpeed) > 2);
@@ -64,7 +67,7 @@ export class Hud {
     const { checkpoints } = this.map;
     const { checkpoint, laps } = truck.progress;
     const next = checkpoints[checkpoint];
-    if (!next) return 'Top of the trail';
+    if (!next) return this.map.roaming ? '' : 'Top of the trail';
     const p = truck.body.translation();
     const metres = Math.round(Math.hypot(p.x - next.x, p.z - next.z) / 5) * 5;
     if (next.name) return `${next.name} in ${metres} m`;

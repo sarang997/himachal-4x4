@@ -83,14 +83,15 @@ export class TerrainStreamer {
     this.stitch();
   }
 
-  update(focus: Vec3, velocity: Vec3, now: number): void {
+  /** `beyond` is the far end of a tunnel that the truck may be about to come out of, as (x, z). */
+  update(focus: Vec3, velocity: Vec3, now: number, beyond: { readonly x: number; readonly y: number } | null = null): void {
     const [px, pz] = [focus.x + velocity.x * PREFETCH_SECONDS, focus.z + velocity.z * PREFETCH_SECONDS];
     let next: Tile | null = null;
     let nextLevel: Level = COARSEST;
     let least = Infinity;
     for (const tile of this.tiles) {
       const here = this.distance(tile, focus.x, focus.z);
-      const ahead = this.distance(tile, px, pz);
+      const ahead = Math.min(this.distance(tile, px, pz), beyond ? this.distance(tile, beyond.x, beyond.y) : Infinity);
       tile.wanted = wantedLevel(here, tile.wanted);
       const soon = Math.min(tile.wanted, wantedLevel(ahead, COARSEST)) as Level;
       tile.lastWanted[tile.wanted] = tile.lastWanted[soon] = now;

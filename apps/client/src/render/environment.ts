@@ -24,7 +24,7 @@ export class Environment {
     const thickness = gaze.length().mul(density);
     const towardSun = max(dot(normalize(gaze), vec3(SUN.x, SUN.y, SUN.z)), float(0));
     scene.fogNode = fog(mix(color(PALETTE.hazeCool), color(PALETTE.haze), pow(towardSun, 2).mul(0.85).add(0.15)), exp(pow(thickness, 1.25).negate()).oneMinus().mul(0.94));
-    scene.add(new THREE.HemisphereLight(0xaac6e8, 0x6f5b3e, 1.55));
+    scene.add(new THREE.HemisphereLight(0xb0cae8, 0x75614a, 1.85));
 
     this.sun = new THREE.DirectionalLight(PALETTE.sun, 4.3);
     this.sun.castShadow = true;

@@ -12,7 +12,14 @@ const SURFACE_COLOUR: Record<SurfaceId, THREE.Color> = {
   [Surface.Water]: new THREE.Color(PALETTE.creekBed),
   [Surface.Timber]: new THREE.Color(PALETTE.timber),
   [Surface.Rock]: new THREE.Color(PALETTE.rock),
+  [Surface.Tarmac]: new THREE.Color(0x4a4b4d),
   [Surface.Bog]: new THREE.Color(PALETTE.mud).multiplyScalar(0.7),
+  [Surface.Soil]: new THREE.Color(0x8a6e4e),
+  [Surface.Sand]: new THREE.Color(0xb8aa8e),
+  [Surface.Snow]: new THREE.Color(0xe8ecf0),
+  [Surface.Slush]: new THREE.Color(0xaab0b4),
+  [Surface.WetTarmac]: new THREE.Color(0x38393b),
+  [Surface.Ice]: new THREE.Color(0xb8c6d0),
 };
 
 /** Terrain split into chunks for culling. Triangles match the collision heightfield exactly. */

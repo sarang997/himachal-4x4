@@ -1,0 +1,27 @@
+himachal.world: the land between Delhi and Spiti, made smaller, for the game Switchback
+
+This file was made from open map data. Keep this notice with it.
+
+Roads, rivers, lakes and places
+  © OpenStreetMap contributors
+  A database derived from OpenStreetMap. It is made available here under the Open Database
+  License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+  You may copy, share and change it if you credit OpenStreetMap contributors and offer what
+  you make from it under the same licence.
+  Positions were scaled down, roads were moved and smoothed so that they can be driven, and
+  dirt tracks to some places were worked out rather than taken from the map.
+
+Heights, from Copernicus DEM GLO-90
+  © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under
+  COPERNICUS by the European Union and ESA; all rights reserved
+  Scaled to a fifth of their height, resampled, and changed beside roads and rivers.
+
+Land cover, from ESA WorldCover 2021 v200
+  © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)
+  processed by ESA WorldCover consortium
+  Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  Resampled to a coarser grid.
+
+The file is compressed with gzip. In the source of the game, packages/world/src/himachal/pack.ts
+reads and writes the format, and the scripts in tools/himachal make the file from the map data.
+The file is not suited to navigation.

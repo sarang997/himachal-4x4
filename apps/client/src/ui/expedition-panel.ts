@@ -32,7 +32,7 @@ export class ExpeditionPanel {
   constructor(root: HTMLElement, act: (action: ActionBody) => void) {
     this.act = act;
     root.insertAdjacentHTML('beforeend', `
-      <div class="side"><div class="run" data-run="panel"><button data-run="button"></button><p data-run="note" role="status"></p></div></div>
+      <div class="side"><div class="run" data-run="panel"><button data-run="button" hidden></button><p data-run="note" role="status"></p></div></div>
       <output class="count" data-run="count" hidden></output>
       <section class="result" data-run="result" aria-label="Result" hidden>
         <h2>Summit reached</h2>
@@ -79,7 +79,8 @@ export class ExpeditionPanel {
     let quiet = false;
     if (state.phase === 'lobby') {
       const waiting = [...actors.keys()].filter((s) => s !== slot && !state.ready.includes(s)).map(nameOf);
-      label = !shared ? 'Start a timed run' : ready ? 'Not ready after all' : 'Ready for a timed run';
+      // Journeys have no trail to be timed on.
+      label = drive.sim.map.roaming ? '' : !shared ? 'Start a timed run' : ready ? 'Not ready after all' : 'Ready for a timed run';
       quiet = ready;
       if (ready && waiting.length > 0) note = `Waiting for ${list(waiting)}`;
       else if (state.ready.length > 0) note = `${list(state.ready.filter((s) => s !== slot).map(nameOf))} ${state.ready.length === 1 ? 'is' : 'are'} ready`;

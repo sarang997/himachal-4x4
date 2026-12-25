@@ -1,6 +1,6 @@
 import type { ActionBody } from '@switchback/protocol';
 import {
-  clamp, createPose, FixedClock, NEUTRAL_INPUT, readPose, SimWorld, STEP_SECONDS, TRUCK_STATE_SIZE, Winch, X, type ControlInput, type Truck, type TruckPose, type TruckState,
+  clamp, createPose, F, FixedClock, Mode, VEHICLE_STATE_SIZE, NEUTRAL_INPUT, readPose, SimWorld, STEP_SECONDS, TRUCK_STATE_SIZE, Winch, X, type ControlInput, type Truck, type TruckPose, type TruckState,
 } from '@switchback/sim';
 import type { GameMap } from '@switchback/world';
 import { decodeSnapshot, encodeInputs, MAX_INPUT_FRAMES, quantize, type InputFrame, type Snapshot, type TruckSnapshot } from './codec.ts';
@@ -8,7 +8,7 @@ import type { Actor, Drive } from './drive.ts';
 import { IDLE_EXPEDITION, isHeld, type ExpeditionState } from './expedition.ts';
 import { HELD_FRAME } from './host.ts';
 import type { TowNotice, TowState } from './towing.ts';
-import { blendPose, BodyTrack, TruckTrack, type BodyPose } from './tracks.ts';
+import { blendPose, BodyTrack, TrafficTracks, TruckTrack, type BodyPose } from './tracks.ts';
 
 const RING = 256;
 /** Ticks between the local truck and the server when the first snapshot arrives. */
@@ -24,6 +24,8 @@ const EXTRAPOLATE = 6;
 const NEAR = 14;
 const FAR = 20;
 const BARREL_REACH = 25;
+const TRAFFIC_REACH = 40;
+const LANE_FIELDS = [F.s, F.v, F.aside, F.wait, F.timer, F.drift] as const;
 const SNAP_DISTANCE = 5;
 const FRAMES_PER_SEND = 2;
 
@@ -64,6 +66,7 @@ export class OnlineDrive implements Drive {
   readonly clock = new FixedClock();
   readonly slot: number;
   readonly barrels: readonly BodyPose[];
+  readonly traffic: readonly BodyPose[];
   readonly stats: NetStats = { corrections: [], eventCorrections: [], replayedTicks: 0, snapshots: 0, late: 0, margin: 0, rate: 1, resyncs: 0 };
   /** Server tick that the local truck has been predicted to. */
   tick = 0;
@@ -75,6 +78,9 @@ export class OnlineDrive implements Drive {
   private serverTow: TowState | null = null;
   private readonly records = new Map<number, ActorRecord>();
   private readonly barrelTracks: BodyTrack[];
+  private readonly trafficTracks: TrafficTracks;
+  /** The predicted highway at each recent tick. */
+  private readonly trafficStates: Float32Array[];
   private readonly inputs: InputFrame[] = Array.from({ length: RING }, () => COASTING);
   private readonly inputTicks = new Float64Array(RING).fill(-1);
   private readonly states = Array.from({ length: RING }, () => new Float32Array(TRUCK_STATE_SIZE));
@@ -100,6 +106,10 @@ export class OnlineDrive implements Drive {
       return track;
     });
     this.barrels = this.barrelTracks.map((t) => t.view);
+    this.trafficTracks = new TrafficTracks(this.sim.traffic);
+    this.traffic = this.trafficTracks.views;
+    const size = (this.sim.traffic?.vehicles.length ?? 0) * VEHICLE_STATE_SIZE;
+    this.trafficStates = Array.from({ length: RING }, () => new Float32Array(size));
   }
 
   get truck(): Truck | null {
@@ -139,8 +149,10 @@ export class OnlineDrive implements Drive {
     this.stats.snapshots++;
     this.inbox = s;
     for (const t of s.trucks) {
-      const remote = this.records.get(t.slot)?.remote;
-      if (!remote) continue;
+      const record = this.records.get(t.slot);
+      if (!record?.remote) continue;
+      const { remote } = record;
+      record.horn = t.input.horn === true;
       remote.history.push(t);
       remote.ticks.push(s.tick);
       if (remote.history.length > 14) {
@@ -185,6 +197,7 @@ export class OnlineDrive implements Drive {
   private predict(input: InputFrame): void {
     this.tick++;
     this.remember(input);
+    this.records.get(this.slot)!.horn = input.horn === true;
     const { placements } = this.truck!;
     this.simulate(this.tick, input);
     for (const r of this.records.values()) {
@@ -197,6 +210,7 @@ export class OnlineDrive implements Drive {
       }
     }
     this.sim.barrels.forEach((b, i) => this.barrelTracks[i]!.record(b.translation(), b.rotation()));
+    this.trafficTracks.record();
   }
 
   private remember(input: InputFrame): void {
@@ -223,6 +237,7 @@ export class OnlineDrive implements Drive {
     if (input.recover) own.recover();
     this.sim.step(inputs);
     own.captureState(this.states[tick % RING]);
+    this.sim.traffic?.capture(this.trafficStates[tick % RING]);
     this.stateTicks[tick % RING] = tick;
   }
 
@@ -247,13 +262,15 @@ export class OnlineDrive implements Drive {
     });
     const barrelNear = barrels.some((b) => Math.hypot(b.state[0]! - px, b.state[2]! - pz) < BARREL_REACH);
     const distance = predicted ? Math.hypot(predicted[0]! - own.state[0]!, predicted[1]! - own.state[1]!, predicted[2]! - own.state[2]!) : 0;
-    const eventful = near || barrelNear || (predicted !== null && predicted[X.placements] !== own.state[X.placements]);
+    const crash = this.watchTraffic(s, predicted !== null, px, pz);
+    const eventful = near || barrelNear || crash || (predicted !== null && predicted[X.placements] !== own.state[X.placements]);
 
     for (const b of barrels) this.restoreBarrel(b.index, b.state);
-    if (target !== this.tick || near || barrelNear || miss > 1) {
+    if (target !== this.tick || near || barrelNear || crash || miss > 1) {
       this.rewind(s, own, target, first);
     } else {
       this.sim.winch = null;
+      this.correctTraffic(s);
       for (const b of barrels) {
         const body = this.sim.barrels[b.index]!;
         this.barrelTracks[b.index]!.correct(body.translation(), body.rotation());
@@ -276,6 +293,7 @@ export class OnlineDrive implements Drive {
       if (r.truck && !r.local) r.truck.restoreState(t.state);
     }
     this.restoreWinch(s.tow);
+    if (s.traffic.length === this.trafficStates[0]!.length) this.sim.traffic?.restore(s.traffic);
     const from = this.tick;
     for (let tick = s.tick + 1; tick <= target; tick++) {
       const i = tick % RING;
@@ -303,6 +321,59 @@ export class OnlineDrive implements Drive {
       }
     }
     this.sim.barrels.forEach((b, i) => this.barrelTracks[i]!.correct(b.translation(), b.rotation()));
+    this.trafficTracks.correct();
+  }
+
+  /** Tells local traffic about drivers it cannot see, and returns true when a collision nearby has to be replayed. */
+  private watchTraffic(s: Snapshot, known: boolean, px: number, pz: number): boolean {
+    const { traffic } = this.sim;
+    if (!traffic || s.traffic.length !== this.trafficStates[0]!.length) return false;
+    traffic.bystanders = s.trucks.filter((t) => this.records.get(t.slot)?.truck === null).map((t) => {
+      const [x, , z] = t.state as unknown as number[];
+      return { x: x!, z: z!, vx: t.state[7]!, vz: t.state[9]! };
+    });
+    if (!known) return true;
+    const predicted = this.trafficStates[s.tick % RING]!;
+    for (let k = 0; k < s.traffic.length; k += VEHICLE_STATE_SIZE) {
+      const [mode, guess] = [s.traffic[k + F.mode]!, predicted[k + F.mode]!];
+      if (mode === Mode.Lane && guess === Mode.Lane) continue;
+      const at = mode === Mode.Lane ? predicted : s.traffic;
+      if (Math.hypot(at[k + F.pose]! - px, at[k + F.pose + 2]! - pz) > TRAFFIC_REACH) continue;
+      const off = Math.hypot(...[0, 1, 2].map((i) => s.traffic[k + F.pose + i]! - predicted[k + F.pose + i]!));
+      if (mode !== guess || off > 0.02) return true;
+    }
+    return false;
+  }
+
+  /** Nudges each vehicle by however far its prediction was out. Those driving themselves need no replay. */
+  private correctTraffic(s: Snapshot): void {
+    const { traffic } = this.sim;
+    if (!traffic || s.traffic.length !== this.trafficStates[0]!.length) return;
+    const predicted = this.trafficStates[s.tick % RING]!;
+    let changed = false;
+    traffic.vehicles.forEach((v, i) => {
+      const k = i * VEHICLE_STATE_SIZE;
+      const server = s.traffic.subarray(k, k + VEHICLE_STATE_SIZE);
+      const guess = predicted.subarray(k, k + VEHICLE_STATE_SIZE);
+      if (server.every((x, j) => Math.abs(x - guess[j]!) < 0.004)) return;
+      changed = true;
+      if (server[F.mode] !== Mode.Lane || guess[F.mode] !== Mode.Lane || v.mode !== Mode.Lane) {
+        traffic.restoreOne(v, server);
+        return;
+      }
+      const next = v.state.slice();
+      const off = LANE_FIELDS.map((f) => server[f]! - guess[f]!);
+      LANE_FIELDS.forEach((f, j) => { next[f]! += off[j]!; });
+      next[F.s] = traffic.wrap(next[F.s]!);
+      next[F.v] = Math.max(0, next[F.v]!);
+      traffic.restoreOne(v, next);
+      // Later snapshots are compared with what would have been predicted from here.
+      for (let t = s.tick; t <= this.tick; t++) {
+        const state = this.trafficStates[t % RING]!;
+        LANE_FIELDS.forEach((f, j) => { state[k + f]! += off[j]!; });
+      }
+    });
+    if (changed) this.trafficTracks.correct();
   }
 
   /** Steers the local clock so that inputs arrive just in time, and jumps when far off. */
@@ -384,7 +455,7 @@ export class OnlineDrive implements Drive {
         track.snap((out) => { readPose(t.state, out); });
         track.display(1, 0);
         r = {
-          slot: t.slot, local, pose: track.view, state: t.state, connected: t.connected, jumps: 0, track,
+          slot: t.slot, local, pose: track.view, state: t.state, connected: t.connected, horn: false, jumps: 0, track,
           truck: local ? this.sim.addTruck(String(t.slot), { x: t.state[0]!, z: t.state[2]!, yaw: 0 }) : null,
           remote: local ? null : { history: [t], ticks: [s.tick], input: t.input },
         };
@@ -432,6 +503,7 @@ export class OnlineDrive implements Drive {
       }
     }
     for (const b of this.barrelTracks) b.display(this.clock.alpha, dt);
+    this.trafficTracks.display(this.clock.alpha, dt);
   }
 
   private interpolate(r: ActorRecord, out: TruckPose): TruckPose {

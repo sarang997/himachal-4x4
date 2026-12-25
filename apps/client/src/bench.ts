@@ -1,4 +1,4 @@
-import { followTrail, PROVING_LAP, RouteDriver, thereAndBack, type Waypoint } from '@switchback/sim';
+import { followTrail, highwayLap, PROVING_LAP, RoadRobot, rotate, RouteDriver, thereAndBack, type ControlInput, type Truck, type Waypoint } from '@switchback/sim';
 import { headingAt, nearestSample } from '@switchback/world';
 import type { Game } from './game.ts';
 import type { RendererHandle } from './render/renderer.ts';
@@ -20,10 +20,12 @@ export interface BenchResult {
   waypoint: number;
   resources: { geometries: number; textures: number };
   visibleThroughout: boolean;
+  /** Whether sound was playing at the end, since mixing it takes time too. */
+  sound: boolean;
 }
 
 /** For scripts that drive a real page. */
-export const tools = { followTrail, nearestSample, headingAt, RouteDriver };
+export const tools = { followTrail, highwayLap, joinTraffic, nearestSample, headingAt, RouteDriver, RoadRobot };
 
 declare global {
   interface Window { __bench?: Promise<BenchResult>; __tour?: Promise<TourLap[]>; __game?: Game; __tools?: typeof tools; }
@@ -49,6 +51,7 @@ export function startTour(game: Game, gfx: RendererHandle): void {
   const laps = Number(query.get('tour'));
   const pace = Number(query.get('pace') ?? 12);
   document.querySelector('.card')?.classList.add('gone');
+  void game.audio.start();
   const driver = new RouteDriver(thereAndBack(game.map.trails[0]!), true);
   game.autopilot = (truck) => driver.drive(truck);
   window.__tour = new Promise((resolve) => {
@@ -101,14 +104,43 @@ function chooseRoute(game: Game, query: URLSearchParams): readonly Waypoint[] {
   return followTrail(trail, Number(query.get('speed') ?? 14), { from, to });
 }
 
+/** Drives round the highway in lane, holding back for whoever is ahead. */
+function joinTraffic(game: Game, query: URLSearchParams): (truck: Truck) => ControlInput {
+  const highway = game.map.highway!;
+  const { road, lane } = highway;
+  const way = Number(query.get('way') ?? 1) < 0 ? -1 : 1;
+  const from = Number(query.get('from') ?? 520);
+  const h = headingAt(road, from);
+  const spot = { x: road.x[from]! + h.z * lane * way, z: road.z[from]! - h.x * lane * way };
+  game.drive.truck?.placeAt({ ...spot, yaw: Math.atan2(h.x * way, h.z * way) });
+  const lap = highwayLap(highway, way, Number(query.get('speed') ?? 13));
+  const driver = new RouteDriver(lap, true);
+  // The first waypoint that lies ahead.
+  const next = lap.map((p) => Math.hypot(p.x - spot.x - h.x * way * 8, p.z - spot.z - h.z * way * 8));
+  driver.index = next.indexOf(Math.min(...next));
+  return (truck) => {
+    const input = driver.drive(truck);
+    const p = truck.body.translation();
+    const f = rotate(truck.body.rotation(), { x: 0, y: 0, z: 1 });
+    const blocked = game.drive.sim.traffic!.vehicles.some((v) => {
+      const [dx, dz] = [v.position.x - p.x, v.position.z - p.z];
+      const ahead = dx * f.x + dz * f.z;
+      return ahead > 0 && ahead < 5 + v.kind.length / 2 + truck.forwardSpeed * 1.2 && Math.abs(dx * f.z - dz * f.x) < 1.7;
+    });
+    return blocked ? { ...input, throttle: 0, brake: 0.7 } : input;
+  };
+}
+
 /** Drives a route and records every frame. Compiled only into dev and bench builds. */
 export function startBench(game: Game, gfx: RendererHandle): void {
   const query = new URLSearchParams(location.search);
   const warmup = Number(query.get('warmup') ?? 5);
   const seconds = Number(query.get('seconds') ?? 30);
   document.querySelector('.card')?.classList.add('gone');
-  const driver = new RouteDriver(chooseRoute(game, query), true);
-  game.autopilot = (truck) => driver.drive(truck);
+  void game.audio.start();
+  const onHighway = query.get('route') === 'highway';
+  const driver = new RouteDriver(onHighway ? [] : chooseRoute(game, query), true);
+  game.autopilot = onHighway ? joinTraffic(game, query) : (truck) => driver.drive(truck);
   game.fastForward(Number(query.get('skip') ?? 0));
   window.__bench = new Promise((resolve) => {
     const intervals: number[] = [];
@@ -149,6 +181,7 @@ export function startBench(game: Game, gfx: RendererHandle): void {
         waypoint: driver.index,
         resources: { geometries: memory.geometries, textures: memory.textures },
         visibleThroughout: visible,
+        sound: game.audio.playing,
       });
     };
   });

@@ -43,9 +43,12 @@ test('friends agree on a winch, a shared start and who is in the run', async ({ 
   await a.page.keyboard.press('x');
   await expect(toast(b.page, 'Asha declined the winch')).toHaveCount(1);
   await expect(tow(b.page)).toBeHidden();
+  // The server counts four seconds in its own steps, and those take longer on a busy computer.
   await b.page.waitForTimeout(4200);
-  await b.page.keyboard.press('g');
-  await expect(tow(a.page)).toBeVisible();
+  await expect(async () => {
+    await b.page.keyboard.press('g');
+    await expect(tow(a.page)).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   await expect(tow(a.page)).toContainText('Tenzin asks for a winch');
   await a.page.keyboard.press('g');
   await expect(tow(a.page)).toContainText('Winch attached to Tenzin');

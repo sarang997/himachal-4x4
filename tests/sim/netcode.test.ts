@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeInputs, decodeSnapshot, encodeInputs, encodeSnapshot, quantize, type InputFrame } from '@switchback/netcode';
 import { cleanCallsign, createFingerprint, formatInvite, isCompatible, parseInvite } from '@switchback/protocol';
-import { Bumper, FIGURE_EIGHT, NEUTRAL_INPUT, RouteDriver, TRUCK_STATE_SIZE, tuningHash } from '@switchback/sim';
+import { Bumper, F, FIGURE_EIGHT, Mode, NEUTRAL_INPUT, RouteDriver, TRUCK_STATE_SIZE, tuningHash, VEHICLE_STATE_SIZE } from '@switchback/sim';
 import { terrainChecksum } from '@switchback/world';
 import { map, report } from './helpers.ts';
 import { Net, quantile, type Player } from './net-harness.ts';
@@ -12,10 +12,11 @@ const apart = (a: { x: number; y: number; z: number }, b: { x: number; y: number
 
 describe('messages', () => {
   it('round-trips inputs through their quantised form', () => {
-    const frames = [frame({ throttle: 1, steer: -1 }), frame({ brake: 0.5, handbrake: true, lowRange: true, recover: true })];
+    const frames = [frame({ throttle: 1, steer: -1 }), frame({ brake: 0.5, handbrake: true, lowRange: true, recover: true, horn: true })];
     const decoded = decodeInputs(encodeInputs(4_000_000_000, frames))!;
     expect(decoded.firstTick).toBe(4_000_000_000);
     expect(decoded.frames).toEqual(frames.map(quantize));
+    expect(decoded.frames.map((f) => f.horn)).toEqual([false, true]);
     expect(quantize(quantize(frames[1]!))).toEqual(quantize(frames[1]!));
   });
 
@@ -29,7 +30,11 @@ describe('messages', () => {
   it('round-trips snapshots exactly and refuses truncated ones', () => {
     const state = Float32Array.from({ length: TRUCK_STATE_SIZE }, (_, i) => Math.sin(i) * 100);
     const barrel = Float32Array.from({ length: 13 }, (_, i) => i / 3);
-    const s = { tick: 99, trucks: [{ slot: 3, connected: true, margin: -7, lastInput: 98, input: quantize(frame({ throttle: 1 })), state }], barrels: [{ index: 5, state: barrel }] };
+    // One vehicle in its lane, whose pose is not sent, and one knocked loose.
+    const traffic = Float32Array.from({ length: VEHICLE_STATE_SIZE * 2 }, (_, i) => (i < F.pose || i >= VEHICLE_STATE_SIZE ? i / 7 : 0));
+    traffic[0] = Mode.Lane;
+    traffic[VEHICLE_STATE_SIZE] = Mode.Loose;
+    const s = { tick: 99, trucks: [{ slot: 3, connected: true, margin: -7, lastInput: 98, input: quantize(frame({ throttle: 1 })), state }], barrels: [{ index: 5, state: barrel }], traffic };
     const tow = { attached: true, towed: 3, puller: 1, ends: [Bumper.Rear, Bumper.Front] as const, length: 7.25, tension: 12_500 };
     for (const full of [{ ...s, tow: null }, { ...s, tow }, { ...s, tow: { ...tow, attached: false, ends: [Bumper.Front, Bumper.Rear] as const } }]) {
       const bytes = encodeSnapshot(full);
@@ -177,6 +182,22 @@ describe('shared drives', () => {
     expect(quantile(lags, 0.5)).toBeGreaterThan(0.08);
     expect(quantile(lags, 0.95)).toBeLessThan(0.24);
     expect(worst).toBeLessThan(2.5);
+    net.dispose();
+  });
+
+  it('carries a horn to everyone, for as long as it is held', async () => {
+    const net = await Net.create();
+    const a = net.join((_, t) => ({ handbrake: true, horn: t > 1 && t < 2 }));
+    const b = net.join(() => ({ handbrake: true }));
+    const heard = { own: 0, other: 0, wrong: 0 };
+    net.run(4, () => {
+      if (a.drive.actors.get(a.slot)?.horn) heard.own += 1 / 60;
+      if (b.drive.actors.get(a.slot)?.horn) heard.other += 1 / 60;
+      if (a.drive.actors.get(b.slot)?.horn || b.drive.actors.get(b.slot)?.horn) heard.wrong++;
+    });
+    expect(heard.own).toBeCloseTo(1, 1);
+    expect(Math.abs(heard.other - 1)).toBeLessThan(0.15);
+    expect(heard.wrong).toBe(0);
     net.dispose();
   });
 

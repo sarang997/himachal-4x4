@@ -78,6 +78,12 @@ export class Particles {
     this.dirty = true;
   }
 
+  /** Moves every puff along with a world that has been given a new middle. */
+  shift(dx: number, dz: number): void {
+    for (let i = 0; i < CAPACITY; i++) this.start.setXYZ(i, this.start.getX(i) + dx, this.start.getY(i), this.start.getZ(i) + dz);
+    this.dirty = true;
+  }
+
   update(now: number): void {
     this.time.value = now;
     if (!this.dirty) return;

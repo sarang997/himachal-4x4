@@ -31,7 +31,7 @@ const maps = bakeGroundMaps(data, cells + 1);
 const detail = bakeDetail();
 const far = buildFarLand(cells);
 scope.postMessage({ bundle: { data, maps, detail, far, tookMs: performance.now() - began } }, [
-  data.heights.buffer, data.surfaces.buffer, data.trailDistance.buffer, maps.cover.buffer, maps.light.buffer, detail.buffer,
+  data.heights.buffer, data.surfaces.buffer, data.trailDistance.buffer, maps.cover.buffer, maps.light.buffer, maps.lanes.buffer, detail.buffer,
   far.positions.buffer, far.normals.buffer, far.colours.buffer, far.index.buffer,
 ]);
 

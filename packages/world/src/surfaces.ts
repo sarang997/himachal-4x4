@@ -1,4 +1,4 @@
-export const Surface = { Gravel: 0, Grass: 1, Mud: 2, Water: 3, Timber: 4, Rock: 5, Bog: 6 } as const;
+export const Surface = { Gravel: 0, Grass: 1, Mud: 2, Water: 3, Timber: 4, Rock: 5, Bog: 6, Tarmac: 7, Soil: 8, Sand: 9, Snow: 10, Slush: 11, WetTarmac: 12, Ice: 13 } as const;
 export type SurfaceId = (typeof Surface)[keyof typeof Surface];
 
 /** Tyre behaviour on one surface. Loose ground peaks late and falls off little. */
@@ -27,5 +27,12 @@ export const SURFACES: Readonly<Record<SurfaceId, SurfaceProperties>> = {
   [Surface.Bog]: { name: 'deep mud', grip: 0.34, slideGrip: 0.95, peakSlip: 0.5, peakAngle: 0.42, rollingResistance: 0.1, plough: 0.35, sink: 0.24 },
   [Surface.Water]: { name: 'creek bed', grip: 0.55, slideGrip: 0.85, peakSlip: 0.22, peakAngle: 0.22, rollingResistance: 0.04, plough: 0, sink: 0 },
   [Surface.Timber]: { name: 'timber', grip: 0.68, slideGrip: 0.78, peakSlip: 0.11, peakAngle: 0.15, rollingResistance: 0.015, plough: 0, sink: 0 },
+  [Surface.Tarmac]: { name: 'tarmac', grip: 1, slideGrip: 0.78, peakSlip: 0.11, peakAngle: 0.14, rollingResistance: 0.012, plough: 0, sink: 0 },
+  [Surface.Soil]: { name: 'earth', grip: 0.66, slideGrip: 0.86, peakSlip: 0.2, peakAngle: 0.22, rollingResistance: 0.05, plough: 0, sink: 0 },
+  [Surface.Sand]: { name: 'river sand', grip: 0.55, slideGrip: 0.94, peakSlip: 0.36, peakAngle: 0.32, rollingResistance: 0.11, plough: 0, sink: 0 },
+  [Surface.Snow]: { name: 'snow', grip: 0.36, slideGrip: 0.86, peakSlip: 0.22, peakAngle: 0.24, rollingResistance: 0.06, plough: 0, sink: 0 },
+  [Surface.Slush]: { name: 'slush', grip: 0.4, slideGrip: 0.9, peakSlip: 0.24, peakAngle: 0.26, rollingResistance: 0.09, plough: 0, sink: 0 },
+  [Surface.WetTarmac]: { name: 'wet tarmac', grip: 0.76, slideGrip: 0.74, peakSlip: 0.1, peakAngle: 0.13, rollingResistance: 0.016, plough: 0, sink: 0 },
+  [Surface.Ice]: { name: 'ice', grip: 0.17, slideGrip: 0.8, peakSlip: 0.06, peakAngle: 0.08, rollingResistance: 0.012, plough: 0, sink: 0 },
   [Surface.Rock]: { name: 'rock', grip: 0.92, slideGrip: 0.84, peakSlip: 0.11, peakAngle: 0.15, rollingResistance: 0.015, plough: 0, sink: 0 },
 };

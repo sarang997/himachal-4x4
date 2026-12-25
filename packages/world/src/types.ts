@@ -1,4 +1,6 @@
 import type { SurfaceId } from './surfaces.ts';
+import type { Highway } from './highway.ts';
+import type { Placement } from './roadside.ts';
 import type { Trail } from './trail.ts';
 
 export interface Vec3 {
@@ -27,11 +29,12 @@ interface PropBase {
   readonly surface: SurfaceId;
 }
 
-/** Box with half extents, pitched about +X by `pitch` radians. */
+/** Box with half extents, pitched about +X by `pitch` radians, or turned so that its +Z points along `facing`. */
 export interface BoxProp extends PropBase {
   readonly kind: 'box';
   readonly half: Vec3;
   readonly pitch: number;
+  readonly facing?: { readonly x: number; readonly z: number };
 }
 
 /** Log lying along the X axis. */
@@ -111,6 +114,12 @@ export interface GameMap {
   readonly spawns: readonly SpawnPad[];
   /** Named routes across the map. */
   readonly trails: readonly Trail[];
+  /** True for a window that moves across a larger world. Its heights and solids then come and go. */
+  readonly roaming?: boolean;
+  /** The road that traffic uses, where there is one. */
+  readonly highway?: Highway;
+  /** What stands along that road. */
+  readonly roadside?: readonly Placement[];
   surfaceAt(x: number, z: number): SurfaceId;
   /** Water surface height, or -Infinity where there is none. */
   waterLevelAt(x: number, z: number): number;

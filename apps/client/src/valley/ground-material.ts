@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraViewMatrix, float, int, max, mix, normalize, normalWorldGeometry, positionView, positionWorld, smoothstep, texture, vec2, vec3, vec4,
+  abs, attribute, cameraViewMatrix, float, int, max, mix, normalize, normalWorldGeometry, positionView, positionWorld, smoothstep, step, texture, vec2, vec3, vec4,
 } from 'three/tsl';
 import { DETAIL, DETAIL_LAYERS, DETAIL_SIZE } from './detail.ts';
 import type { Sunlight } from './sunlight.ts';
+import { rgb, tarmac } from './tarmac.ts';
 
 export function createDetailTexture(data: Uint8Array<ArrayBuffer>): THREE.DataArrayTexture {
   const map = new THREE.DataArrayTexture(data, DETAIL_SIZE, DETAIL_SIZE, DETAIL_LAYERS);
@@ -16,13 +17,8 @@ export function createDetailTexture(data: Uint8Array<ArrayBuffer>): THREE.DataAr
   return map;
 }
 
-const rgb = (hex: number) => {
-  const c = new THREE.Color(hex);
-  return vec3(c.r, c.g, c.b);
-};
-
-/** Turf, needles, gravel, mud and rock, blended by what the map says is there and lit by baked sunlight. */
-export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArrayTexture): THREE.MeshStandardNodeMaterial {
+/** Turf, needles, gravel, tarmac, mud and rock, blended by what the map says is there and lit by baked sunlight. */
+export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArrayTexture, crossing: THREE.Vector2): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   const xz = positionWorld.xz;
   const sample = (at: THREE.Node<'vec2'>, layer: number) => texture(detail, at).depth(int(layer));
@@ -38,8 +34,15 @@ export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArray
   const turf = sample(xz.div(2.3), DETAIL.Turf);
   const pebbles = sample(xz.div(2.7), DETAIL.Gravel);
   const churn = sample(xz.div(4.7), DETAIL.Mud);
-  // Rock is projected from the side on cliffs, where a plan view would smear.
-  const side = mix(vec2(positionWorld.x, positionWorld.y), vec2(positionWorld.z, positionWorld.y), smoothstep(0.4, 0.6, abs(slope.x).div(abs(slope.x).add(abs(slope.y)).add(0.001))));
+  // Rock is projected from the side on cliffs, where a plan view would smear. Four directions keep the stretch
+  // under a tenth whichever way a cliff faces, and a ragged border hides the change from one to the next.
+  const jitter = broad.yz.sub(0.5).mul(0.12);
+  const [sx, sz] = [abs(slope.x.add(jitter.x)), abs(slope.y.add(jitter.y))];
+  const contour = sx.greaterThan(sz.mul(2.414)).select(positionWorld.z, sz.greaterThan(sx.mul(2.414)).select(
+    positionWorld.x, slope.x.mul(slope.y).greaterThan(0).select(positionWorld.x.sub(positionWorld.z), positionWorld.x.add(positionWorld.z)).mul(0.707),
+  ));
+  // Lengths along a slope of 45 degrees and more are close to its height times this.
+  const side = vec2(contour, positionWorld.y.mul(1.2));
   const stone = sample(side.div(6.1), DETAIL.Rock);
   const crags = sample(side.div(47), DETAIL.Rock);
 
@@ -61,7 +64,7 @@ export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArray
   const verge = smoothstep(2.2, 3.6, fromMiddle);
 
   const lushness = smoothstep(0.35, 0.62, broad.x);
-  const grass = mix(mix(rgb(0x8a7d50), rgb(0x59633a), lushness), rgb(0x46372a), smoothstep(0.32, 0.72, canopy.add(turf.x.sub(0.5).mul(0.3))).mul(0.82));
+  const grass = mix(mix(rgb(0x8a7d50), rgb(0x59633a), lushness), rgb(0x5a4837), smoothstep(0.32, 0.72, canopy.add(turf.x.sub(0.5).mul(0.3))).mul(0.82));
   const turfColour = grass.mul(turf.x.mul(1.25).add(0.34));
   const gravel = mix(rgb(0xa88f6d), rgb(0x8d7c66), verge.mul(0.6)).mul(pebbles.x.mul(mix(0.45, 1.05, stony)).add(mix(0.76, 0.46, stony)));
   const mudColour = mix(rgb(0x64503b), rgb(0x382b20), bog).mul(churn.x.mul(0.9).add(0.52)).mul(ruts.mul(-0.22).add(1));
@@ -70,9 +73,14 @@ export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArray
   let colour = mix(turfColour, gravel, road);
   colour = mix(colour, mudColour, mud);
   colour = mix(colour, rockColour, rock);
+  // The highway is painted over the ground, so it always fits the surface that wheels feel.
+  const lane = texture(sunlight.lanes, uv);
+  const paved = tarmac(detail, lane.x as unknown as THREE.Node<'float'>, lane.y as unknown as THREE.Node<'float'>, crossing);
+  const asphalt = paved.there.mul(step(-1.5, lane.y));
   const puddle = bog.mul(smoothstep(0.56, 0.4, churn.w.add(ruts.mul(-0.12))));
-  material.colorNode = colour.mul(wet.mul(-0.45).add(1)).mul(puddle.mul(-0.35).add(1)).mul(broad.x.mul(0.35).add(0.83));
-  material.roughnessNode = mix(mix(float(0.96), float(0.42), wet.mul(0.8)), float(0.08), puddle);
+  const earth = colour.mul(wet.mul(-0.45).add(1)).mul(puddle.mul(-0.35).add(1)).mul(broad.x.mul(0.35).add(0.83));
+  material.colorNode = mix(earth, paved.colour, asphalt);
+  material.roughnessNode = mix(mix(mix(float(0.96), float(0.42), wet.mul(0.8)), float(0.08), puddle), paved.roughness, asphalt);
 
   // Close-up relief fades with distance, where it would only shimmer.
   const near = smoothstep(70, 12, positionView.z.negate());
@@ -80,11 +88,12 @@ export function createGroundMaterial(sunlight: Sunlight, detail: THREE.DataArray
   let relief = mix(bump(turf).mul(0.55), bump(pebbles).mul(mix(0.22, 0.7, stony)), road);
   relief = mix(relief, bump(churn).mul(1.1), mud);
   relief = mix(relief, bump(stone).mul(1.2), rock).mul(near.mul(0.8).add(0.2)).mul(puddle.oneMinus());
+  relief = mix(relief, paved.relief.mul(near), asphalt);
   // Broken faces show from any distance.
-  const faces = bump(crags).mul(rock).mul(0.8);
+  const faces = bump(crags).mul(rock.mul(asphalt.oneMinus())).mul(0.8);
   const normal = normalize(flat.add(vec3(relief.x.add(faces.x), 0, relief.y.add(faces.y))));
   material.normalNode = normalize(cameraViewMatrix.mul(vec4(normal, 0)).xyz);
-  material.aoNode = canopy.mul(-0.5).add(1).mul(turf.w.mul(0.25).add(0.8));
+  material.aoNode = canopy.mul(-0.32).add(1).mul(turf.w.mul(0.25).add(0.8));
   sunlight.shade(material, true);
   return material;
 }

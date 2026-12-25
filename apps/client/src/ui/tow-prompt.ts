@@ -38,7 +38,8 @@ export function describeNotice({ code, towed, puller, by }: TowNotice, own: numb
     case 'far': return `Get within ${TUNING.winch.reach} m of ${partner} first`;
     case 'blocked': return `Something is in the way between you and ${partner}`;
     case 'busy': return 'The winch is already in use';
-    case 'cooldown': return `${partner} just declined. Give them a moment`;
+    // Both are told, but only one of them declined.
+    case 'cooldown': return own === towed ? `${partner} just declined. Give them a moment` : `${partner} asked again, right after you declined`;
     case 'obstructed': return 'The winch let go because something blocked the cable';
     case 'stretched': return 'The winch let go because you were too far apart';
     case 'moved': return 'The winch let go because a truck was recovered';

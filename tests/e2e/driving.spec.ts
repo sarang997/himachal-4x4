@@ -165,3 +165,14 @@ test('a click captures the mouse, and moving it looks around with no button held
   await page.waitForTimeout(1000);
   expect(Math.abs(await angle() - before)).toBeLessThan(2);
 });
+
+test('the public build does not offer the journey that is still being built', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(r.url()));
+  const errors = await open(page, '?map=himachal&from=Manali');
+  await expect(page.getByRole('button', { name: 'Drive with friends' })).toBeVisible();
+  await expect(page.getByLabel('Set off from')).toHaveCount(0);
+  await expect(page.locator('[data-hud="gate"]')).toHaveText(/^Creek in \d+ m$/);
+  expect(asked.filter((url) => url.includes('worlds/'))).toEqual([]);
+  expect(errors).toEqual([]);
+});

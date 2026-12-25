@@ -34,6 +34,10 @@ kbd {
   position: absolute; top: 20px; left: 50%; translate: -50% 0; padding: .25rem .8rem; border-radius: 6px; white-space: pre;
   background: rgb(43 42 38 / .55); font-variant-numeric: tabular-nums;
 }
+.sound { position: absolute; left: 24px; top: 20px; display: flex; align-items: center; gap: .6rem; pointer-events: auto; }
+#ui .sound button { display: grid; padding: .42rem; background: rgb(43 42 38 / .55); color: var(--paper); }
+.sound input { width: 0; opacity: 0; accent-color: var(--amber); transition: width .2s, opacity .2s; cursor: pointer; }
+.sound:hover input, .sound input:focus-visible { width: 120px; opacity: 1; }
 .drivetrain i.low { background: var(--amber); color: var(--ink); text-shadow: none; }
 
 /* Prompts stack along the bottom edge, clear of the truck. */
@@ -56,8 +60,12 @@ kbd {
 .card > p { margin-top: .9rem; color: var(--amber); }
 
 .card form { display: grid; gap: .45rem; margin-top: 1rem; }
+.card form button { margin-top: .35rem; }
+.card details { margin-top: .9rem; font-size: .85rem; color: #c9bfa9; }
+.card summary { cursor: pointer; }
+.card details p { margin-top: .45rem; line-height: 1.3; }
 .card label { font-size: .95rem; }
-.card input {
+.card :is(input, select) {
   font: inherit; padding: .45rem .7rem; border: 0; border-radius: 6px; color: var(--ink); background: var(--paper); min-width: 0;
 }
 .card input::placeholder { color: #6d675b; }
@@ -67,7 +75,7 @@ kbd {
 #ui button:hover { filter: brightness(1.12); }
 #ui button:disabled { filter: saturate(.3); cursor: progress; }
 #ui button.quiet { background: rgb(244 233 212 / .16); color: var(--paper); }
-#ui :is(button, input):focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+#ui :is(button, input, select, summary):focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 
 .side { position: absolute; top: 20px; right: 24px; width: 230px; display: grid; gap: .6rem; }
 .roster {
@@ -129,9 +137,10 @@ kbd {
 .overlay div:empty { display: none; }
 
 .diagnostics {
-  position: absolute; top: 20px; left: 20px; padding: .8rem 1rem; display: grid; gap: .8rem;
+  position: absolute; top: 66px; left: 20px; padding: .8rem 1rem; display: grid; gap: .8rem;
   background: rgb(43 42 38 / .86); border-radius: 8px; font: 12.5px/1.55 ui-monospace, Menlo, Consolas, monospace;
 }
+#ui:has(.card:not(.gone)) .diagnostics { left: 360px; }
 .diagnostics table { border-collapse: collapse; }
 .diagnostics th { text-align: left; font-weight: 400; color: #c9bfa9; padding-right: 1.2rem; }
 .diagnostics td { font-variant-numeric: tabular-nums; min-width: 4.6rem; padding-right: .8rem; white-space: pre; }
@@ -145,6 +154,61 @@ kbd {
 .fault button { font: inherit; padding: .5rem 1.2rem; border: 0; border-radius: 6px; background: var(--rust); color: #fff; cursor: pointer; }
 .fault a { color: var(--amber); }
 
+/* Journeys: the start card, the guiding line, the route map and the small map. */
+.card:has(#from) { max-height: calc(100vh - 40px); overflow-y: auto; }
+.card:focus { outline: none; }
+#ui.guided .gate { text-align: center; line-height: 1.35; }
+#ui.guided .gate::first-line { font-size: 1.3rem; }
+#ui.guided .toast { top: 96px; }
+#ui .side .open { justify-self: end; background: rgb(43 42 38 / .7); }
+#ui .side .open kbd, .atlas header kbd { margin-left: .35rem; line-height: 1.25; }
+#ui:has(.card:not(.gone)) .inset { visibility: hidden; }
+.inset { position: absolute; left: 24px; bottom: 24px; width: 156px; height: 156px; border-radius: 50%; overflow: hidden; background: #e8dcc0; box-shadow: 0 0 0 4px rgb(43 42 38 / .82), 0 3px 14px rgb(43 42 38 / .5); }
+.inset canvas { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; }
+.inset .self { left: 62px; top: 88px; width: 32px; height: 32px; }
+.inset .rose { position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(43 42 38 / .5), inset 0 0 14px rgb(43 42 38 / .35); }
+.inset .rose > * { position: absolute; left: 50%; top: 50%; width: 1.3rem; margin: -.65rem; height: 1.3rem; display: grid; place-content: center; font: 700 .8rem/1 var(--face); color: var(--ink); }
+.inset .rose > b { transform: translateY(-66px); border-radius: 50%; background: var(--rust); color: #fff; }
+.inset .rose > i { opacity: .7; }
+.inset .rose > :nth-child(2) { transform: rotate(90deg) translateY(-68px); }
+.inset .rose > :nth-child(3) { transform: rotate(180deg) translateY(-68px); }
+.inset .rose > :nth-child(4) { transform: rotate(270deg) translateY(-68px); }
+
+.atlas { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: var(--paper); color: var(--ink); pointer-events: auto; color-scheme: light; }
+.atlas[open] { display: grid; grid-template-columns: clamp(232px, 21vw, 300px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.atlas::backdrop { background: var(--ink); }
+.folio { display: flex; flex-direction: column; gap: .55rem; padding: 1.1rem 1.1rem 1rem; overflow-y: auto; }
+.folio header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
+.folio h2 { font-size: 1.55rem; line-height: 1; white-space: nowrap; }
+.folio select { font: inherit; width: 100%; padding: .5rem .6rem; border: 1.5px solid #8a7d62; border-radius: 6px; background: #fffaf0; color: var(--ink); }
+#ui .atlas button.quiet { background: rgb(43 42 38 / .1); color: var(--ink); }
+#ui .atlas header button { padding: .3rem .5rem; font-size: .9rem; white-space: nowrap; }
+#ui .atlas header kbd { color: var(--paper); background: var(--ink); }
+#ui .atlas :is(button, select, canvas):focus-visible { outline: 3px solid var(--rust); outline-offset: 2px; }
+#ui .atlas canvas:focus-visible { outline-offset: -5px; }
+.folio [data-map="facts"] { margin-top: .3rem; }
+.folio [data-map="facts"] p { padding: .4rem 0; border-top: 1px solid rgb(43 42 38 / .18); line-height: 1.25; }
+.folio [data-map="facts"] b { display: block; font-size: 1.25rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.folio [data-map="facts"] span { color: #5c5647; }
+.folio .acts { display: grid; gap: .45rem; }
+.legend { margin-top: auto; padding: .7rem 0 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .6rem; font-size: .85rem; color: #5c5647; }
+.legend li { display: flex; align-items: center; gap: .45rem; white-space: nowrap; }
+.legend i { flex: none; width: 22px; height: var(--w); border-radius: 3px; background: var(--c); outline: 1.2px solid #6e5a34; }
+.legend i.dashed { height: 0; outline: 0; border-top: 2px dashed #7a4f2c; background: none; border-radius: 0; }
+.plate { position: relative; margin: 12px 12px 12px 0; border: 1.5px solid #5d4f38; outline: 1px solid #a99873; outline-offset: 3px; }
+.plate canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.plate .north { position: absolute; right: 16px; top: 14px; pointer-events: none; font: 700 14px/1 var(--face); fill: var(--ink); filter: drop-shadow(0 0 3px #fffaf0); }
+.plate .tools { position: absolute; right: 14px; bottom: 14px; display: flex; gap: .4rem; }
+#ui .plate .tools button { min-width: 2.5rem; padding: .4rem .7rem; background: rgb(43 42 38 / .86); color: var(--paper); }
+
+@media (max-height: 700px) { .legend { display: none; } }
+@media (max-width: 720px) { .inset { left: 12px; bottom: 76px; } .atlas[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .plate { margin: 0 10px 10px; } .legend { display: none; } }
+@media (max-height: 780px) {
+  .card:has(#from) { bottom: 20px; padding: .9rem 1.2rem 1rem; }
+  .card:has(#from) h1 { font-size: 1.5rem; margin-bottom: .45rem; }
+  .card:has(#from) dl > div { padding: .07rem 0; font-size: .92rem; }
+  .card:has(#from) form { margin-top: .55rem; gap: .3rem; }
+}
 @media (max-height: 560px) { .card dl { display: none; } .speed output { font-size: 3.4rem; } }
 @media (max-width: 720px) { .card { left: 12px; right: 12px; bottom: 12px; width: auto; } .card dl { display: none; } .side { width: 180px; right: 12px; } .count { font-size: 6rem; } .gate { top: auto; bottom: 12px; left: 12px; translate: none; } }
-@media (prefers-reduced-motion: reduce) { .card, .toast { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card, .toast, .sound input { transition: none; } }

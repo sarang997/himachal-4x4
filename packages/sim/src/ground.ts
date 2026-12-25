@@ -1,13 +1,15 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { GameMap, SurfaceId } from '@switchback/world';
+import type { GameMap, StaticProp, SurfaceId } from '@switchback/world';
 
 /** Collision groups. Everything collides with everything, but tyres only probe solid objects. */
-export const Group = { Terrain: 1, Prop: 2, Tree: 4, Truck: 8, Barrel: 16 } as const;
+export const Group = { Terrain: 1, Prop: 2, Tree: 4, Truck: 8, Barrel: 16, Traffic: 32 } as const;
 
 /** Packs a membership for Rapier: membership in the high half, filter in the low half. */
 export const groups = (membership: number, filter = 0xffff): number => ((membership << 16) | filter) >>> 0;
 
 const PROBE_GROUPS = groups(0xffff, Group.Prop | Group.Truck | Group.Barrel);
+/** Metres above the start of a probe up to which ground still counts. Whatever is buried deeper is pushed out by its body. */
+const BURIED = 0.6;
 
 export interface GroundHit {
   /** Distance along the ray, or Infinity. */
@@ -37,11 +39,17 @@ export class GroundQuery {
     this.world = world;
     this.size = Math.ceil(map.size);
     this.occupied = new Uint8Array(this.size * this.size);
-    for (const prop of map.props) {
-      if (prop.kind === 'tree' || prop.kind === 'rock') continue;
-      const hx = prop.kind === 'log' ? prop.halfLength : prop.half.x;
-      const hz = prop.kind === 'log' ? prop.radius : prop.half.z;
-      this.mark(prop.position.x, prop.position.z, hx + 1.2, hz + 1.2);
+    this.mark(map.props);
+  }
+
+  /** Notes where a tyre could touch something other than the ground, forgetting what was there before. */
+  mark(props: Iterable<StaticProp>): void {
+    this.occupied.fill(0);
+    for (const prop of props) {
+      if (prop.kind === 'log') this.fill(prop.position.x, prop.position.z, prop.halfLength + 1.2, prop.radius + 1.2);
+      if (prop.kind !== 'box') continue;
+      const [sin, cos] = [Math.abs(prop.facing?.x ?? 0), Math.abs(prop.facing?.z ?? 1)];
+      this.fill(prop.position.x, prop.position.z, prop.half.x * cos + prop.half.z * sin + 1.2, prop.half.z * cos + prop.half.x * sin + 1.2);
     }
   }
 
@@ -95,6 +103,8 @@ export class GroundQuery {
     const { heights, cells, cellSize, size } = this.map;
     const stride = cells + 1;
     let t = 0;
+    let move = 0;
+    let approachRate = 0;
     let gradientX = 0;
     let gradientZ = 0;
     // Each pass intersects the ray with the plane of the triangle it currently points at.
@@ -124,12 +134,14 @@ export class GroundQuery {
       gradientX /= cellSize;
       gradientZ /= cellSize;
       const gap = oy + dy * t - y;
-      const approachRate = gradientX * dx + gradientZ * dz - dy;
-      const move = gap / Math.max(approachRate, 0.1);
+      approachRate = gradientX * dx + gradientZ * dz - dy;
+      // A ray that runs along a slope, like those of a truck on its side, must not be sent to the next mountain.
+      move = Math.min(reach + 1, Math.max(-BURIED, t + gap / Math.max(approachRate, 0.1))) - t;
       t += move;
       if (Math.abs(move) < 1e-5) break;
     }
-    if (t > reach) return;
+    // Out of reach, far above the hub, hardly facing the wheel, or without a clear answer: nothing that a tyre could stand on.
+    if (t > reach || t <= -BURIED || approachRate < 0.2 || Math.abs(move) > 0.3) return;
     const size3 = Math.hypot(gradientX, 1, gradientZ);
     out.distance = t;
     out.nx = -gradientX / size3;
@@ -137,7 +149,7 @@ export class GroundQuery {
     out.nz = -gradientZ / size3;
   }
 
-  private mark(x: number, z: number, hx: number, hz: number): void {
+  private fill(x: number, z: number, hx: number, hz: number): void {
     const half = this.size / 2;
     for (let iz = Math.floor(z - hz + half); iz <= Math.floor(z + hz + half); iz++) {
       for (let ix = Math.floor(x - hx + half); ix <= Math.floor(x + hx + half); ix++) {

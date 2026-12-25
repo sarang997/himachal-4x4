@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "switchback-dev", "runtimeExecutable": "node", "runtimeArgs": ["scripts/dev.mjs"], "port": 5173 },
-    { "name": "switchback-wifi", "runtimeExecutable": "node", "runtimeArgs": ["scripts/wifi.mjs"], "port": 4173 }
+    { "name": "switchback-wifi", "runtimeExecutable": "node", "runtimeArgs": ["scripts/wifi.mjs"], "port": 4173 },
+    { "name": "switchback-himachal", "runtimeExecutable": "node", "runtimeArgs": ["scripts/himachal.mjs"], "port": 4175 }
   ]
 }

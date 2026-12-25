@@ -189,6 +189,7 @@ export class DriveHost {
       })),
       barrels,
       tow: this.towing.state,
+      traffic: this.world.traffic?.capture() ?? new Float32Array(0),
     });
   }
 
