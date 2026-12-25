@@ -1,5 +1,22 @@
 # Switchback
 
+## Quick start — drive the Himachal map
+
+Install [Git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) 22.18 or newer, and [pnpm](https://pnpm.io/installation). Run these commands in a terminal. The map and vehicle models come with the clone.
+
+```bash
+git clone https://github.com/sarang997/himachal-4x4.git
+cd himachal-4x4
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Leave the terminal running and open [Himachal](http://localhost:5173/?map=himachal) in desktop Chrome. Choose a town and time, then press **Drive**. Press **N** for the route map. To stop the servers, press **Ctrl+C** in the terminal.
+
+Himachal is single-player. For multiplayer, open [the valley](http://localhost:5173/) and choose **Drive with friends**. See [the journey to Himachal](#the-journey-to-himachal) for more controls.
+
+## About Switchback
+
 A multiplayer off-road game for desktop browsers. Up to four people drive one pine-covered valley from an invite link, with no account. They can race the clock from camp to the lookout, winch each other out of the mud, or join the buses and lorries on a mountain highway. Milestones M0 to M4 are done. See [PROGRESS.md](PROGRESS.md) for status and [OFFROAD_BUILD_PLAN.md](OFFROAD_BUILD_PLAN.md) for the full brief.
 
 ![One truck winching another out of deep mud](docs/winch.png)
