@@ -15,11 +15,17 @@ Leave the terminal running and open [Himachal](http://localhost:5173/?map=himach
 
 Himachal is single-player. For multiplayer, open [the valley](http://localhost:5173/) and choose **Drive with friends**. See [the journey to Himachal](#the-journey-to-himachal) for more controls.
 
+## On the road in Himachal
+
+| Manali · Morning in town | Jalori Pass · Forest bends |
+| --- | --- |
+| ![A 4×4 passing shops and hillside houses in Manali](docs/himachal/manali.jpg) | ![A mountain road curving through conifers at Jalori Pass](docs/himachal/jalori.jpg) |
+| **Kullu · Rain by the river** | **Rohtang La · Snowbound pass** |
+| ![Rain on the bridge beside the river in Kullu](docs/himachal/kullu.jpg) | ![A motorcycle ahead between high snowbanks at Rohtang La](docs/himachal/rohtang.jpg) |
+
 ## About Switchback
 
 A multiplayer off-road game for desktop browsers. Up to four people drive one pine-covered valley from an invite link, with no account. They can race the clock from camp to the lookout, winch each other out of the mud, or join the buses and lorries on a mountain highway. Milestones M0 to M4 are done. See [PROGRESS.md](PROGRESS.md) for status and [OFFROAD_BUILD_PLAN.md](OFFROAD_BUILD_PLAN.md) for the full brief.
-
-![One truck winching another out of deep mud](docs/winch.png)
 
 ## The expedition
 
@@ -37,8 +43,6 @@ The roster is fixed at the start. Someone who joins later appears near the last 
 ## The highway
 
 Turn onto the tarmac just north of camp and you are on a two-lane mountain road, 1.6 km from one tunnel mouth to the other. It climbs 73 m through a village, over a steel bridge hung with prayer flags, and round hairpins with a dhaba, tea stalls, a temple and painted safety slogans. The two mouths join, so it can be driven round and round.
-
-![The dhaba and the village on the highway](docs/highway.png)
 
 - **Twenty-two vehicles share it**: painted lorries, buses, shared taxis, cars, pickups and motorcycles. They keep left, slow for bends, queue behind each other and wait for you. Hit one and it reacts by its own weight, then goes back to its lane.
 - **Everyone in a shared drive sees the same traffic.** The server runs it with everything else.
